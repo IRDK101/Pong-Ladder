@@ -1382,3 +1382,19 @@ caps, like the game's own lettering) for buttons, tabs, labels, names and
 bold text, and Pixelify Sans for everything else. The canvas text (the HUD's
 notes and tags, player names) uses Pixelify Sans too. Until the fonts arrive,
 or where they can't be loaded, text falls back to monospace as before.
+
+## Version 2.19
+
+**New group icons.** The chunky 8×8 icons are gone: each group has 16×16
+pixel art with an ink outline and two or three shades, drawn at 4x (2x on
+short screens) so its pixels sit close to the title lettering's: Match is a
+red party cup with a ball dropping in, Play a paddle hitting a ball, More a
+gear in the group's lilac. Badges have notched corners, a tint of the group
+color and a lit top edge; closed groups' icons bob gently.
+
+**Polish.** The selection highlight takes the color of the row's group (teal
+in Match, gold in Play, lilac in More), with a matching glow; rows' edges are
+tinted with their group's color. Under the title runs a four-color pixel
+stripe (teal, gold, coral, lilac), and small pixel sparkles twinkle round
+the title one after another. The Collection card moved down a little to sit
+under the stripe.

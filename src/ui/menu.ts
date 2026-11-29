@@ -218,7 +218,7 @@ function layoutFor(kind: MenuKind, open: GroupId | null): Partial<Record<RowId, 
   // The groups fill their column top to bottom: tall headings, bigger rows, and whatever room is
   // left shared out evenly between the groups.
   const col = kind === 'portrait' ? { x: PX, w: PW, top: 400, bottom: 975 } : kind === 'short' ? { x: 584, w: 512, top: 8, bottom: 430 } : { x: 584, w: 512, top: 14, bottom: 648 };
-  out.collection = kind === 'portrait' ? { x: PX + 40, y: 300, w: PW - 80, h: 74 } : kind === 'short' ? { x: LX, y: 340, w: LW, h: 30 } : { x: 53, y: 408, w: 474, h: 82 };
+  out.collection = kind === 'portrait' ? { x: PX + 40, y: 300, w: PW - 80, h: 74 } : kind === 'short' ? { x: LX, y: 340, w: LW, h: 30 } : { x: 53, y: 418, w: 474, h: 82 };
   const HH = kind === 'short' ? 58 : kind === 'portrait' ? 76 : 96;
   const gap = kind === 'short' ? 8 : 10;
   // The open group's rows grow to fill whatever height is left (within limits).
@@ -245,12 +245,112 @@ function layoutFor(kind: MenuKind, open: GroupId | null): Partial<Record<RowId, 
   return out;
 }
 
-/** Each group's color and its little pixel icon (8×8: '#' is drawn). */
+/**
+ * Each group's color and its icon: 16×16 pixel art with an ink outline and
+ * shading, drawn at 3x so its pixels sit close to the title lettering's.
+ * Letters pick colors from ICON_PALETTE ('m' / 'M' are the group's own color, light and dark).
+ */
 const GROUP_LOOK: Record<GroupId, { ink: keyof typeof INK; color: string; icon: string[] }> = {
-  gMatch: { ink: 'teal', color: '#4fd6c4', icon: ['........', '.######.', '.#....#.', '.#....#.', '..#..#..', '..#..#..', '...##...', '..####..'] },
-  gPlay: { ink: 'gold', color: '#ffd166', icon: ['.#......', '.##.....', '.###....', '.####...', '.####...', '.###....', '.##.....', '.#......'] },
-  gMore: { ink: 'cream', color: '#c9b8ff', icon: ['...#....', '...#....', '.#.#.#..', '..###...', '#######.', '..###...', '.#.#.#..', '...#....'] },
+  // A red party cup with a ball dropping in.
+  gMatch: {
+    ink: 'teal',
+    color: '#4fd6c4',
+    icon: [
+      '......kkkk......',
+      '.....kWWWgk.....',
+      '.....kWWWWk.....',
+      '......kkkk......',
+      '..kkkkkkkkkkkk..',
+      '..kwwwwwwwwwwk..',
+      '..kkkkkkkkkkkk..',
+      '...krgrrrrrRRk..',
+      '...krgrrrrrRRk..',
+      '...krgrrrrrRRk..',
+      '....krgrrrrRk...',
+      '....kwwwwwwwk...',
+      '....krgrrrrRk...',
+      '....krgrrrrRk...',
+      '.....krrrrRk....',
+      '.....kkkkkkk....',
+    ],
+  },
+  // A paddle hitting a ball.
+  gPlay: {
+    ink: 'gold',
+    color: '#ffd166',
+    icon: [
+      '...........kkk..',
+      '..........kWWgk.',
+      '..kkkkk...kWWWk.',
+      '.kRrrrrk...kkk..',
+      'kRrrgggrk.......',
+      'kRrgrrrrk.......',
+      'kRrgrrrrk.......',
+      'kRRrrrrrk.......',
+      '.kRRrrrk........',
+      '..kkkkkbk.......',
+      '.......kbBk.....',
+      '........kbBk....',
+      '.........kbBk...',
+      '..........kbBk..',
+      '...........kbk..',
+      '............k...',
+    ],
+  },
+  // A gear: characters, profile, settings and the rest.
+  gMore: {
+    ink: 'cream',
+    color: '#c9b8ff',
+    icon: [
+      '......kkkk......',
+      '......kmmk......',
+      '..kk.kmmmmk.kk..',
+      '..kmkkmmmmkkMk..',
+      '...kmmmmmmmMk...',
+      '..kmmmMkkMmmMk..',
+      'kkmmmk....kmMMkk',
+      'kmmmmk....kmMMMk',
+      'kmmmmk....kmMMMk',
+      'kkmmmk....kMMMkk',
+      '..kmmmMkkMmMMk..',
+      '...kmmmmmMMMk...',
+      '..kmkkmMMMkkMk..',
+      '..kk.kmMMMk.kk..',
+      '......kmMk......',
+      '......kkkk......',
+    ],
+  },
 };
+const ICON_PALETTE: Record<string, string> = { k: '#1a1006', r: '#e0453a', R: '#a32a25', g: '#ff9a8c', w: '#f4f1e8', W: '#fffdf6', b: '#d09a5c', B: '#9a6a36' };
+
+/** The color of the group a row is in (gold for the Collection card). */
+function groupColor(id: RowId): string {
+  const g = groupOfRow(id);
+  return g ? GROUP_LOOK[g].color : '#ffd166';
+}
+
+/** An icon as a little canvas (one pixel per dot), cached per group. */
+const iconCache = new Map<string, HTMLCanvasElement>();
+function iconCanvas(g: GroupId): HTMLCanvasElement {
+  const hit = iconCache.get(g);
+  if (hit) return hit;
+  const look = GROUP_LOOK[g];
+  const c = document.createElement('canvas');
+  c.width = 16;
+  c.height = 16;
+  const x = c.getContext('2d')!;
+  const pal: Record<string, string> = { ...ICON_PALETTE, m: look.color, M: shadeHex(look.color, 0.7) };
+  look.icon.forEach((line, iy) =>
+    [...line.padEnd(16, '.')].forEach((ch, ix) => {
+      if (!pal[ch]) return;
+      x.fillStyle = pal[ch];
+      x.fillRect(ix, iy, 1, 1);
+    }),
+  );
+  iconCache.set(g, c);
+  return c;
+}
+
 
 /** The group a row belongs to (null for the Collection card). */
 function groupOfRow(id: RowId): GroupId | null {
@@ -969,6 +1069,47 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
   // Every few seconds a band of light sweeps across the title.
   const sweep = (nowT % 5200) / 900;
   if (sweep < 1 && le >= 1) ctx.drawImage(logoShine(lg, sweep), lx, ly, lg.width * ls, lg.height * ls);
+  // A four-color pixel stripe under the title, in the groups' colors.
+  if (le > 0) {
+    const sw = lg.width * ls;
+    const sy = ly + lg.height * ls + 8;
+    const cols = ['#4fd6c4', '#ffd166', '#ff8a6b', '#c9b8ff'];
+    ctx.save();
+    ctx.globalAlpha = le;
+    ctx.fillStyle = c.ink;
+    ctx.fillRect(lx - 2, sy - 2, Math.round(sw * le) + 4, 10);
+    const seg = sw / cols.length;
+    cols.forEach((col, k) => {
+      ctx.fillStyle = col;
+      ctx.fillRect(Math.round(lx + k * seg), sy, Math.ceil(seg * le), 6);
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.fillRect(Math.round(lx + k * seg), sy, Math.ceil(seg * le), 2);
+    });
+    // Twinkling pixel sparkles round the title, one after another.
+    const spots = [
+      [0.02, 0.05],
+      [0.62, -0.02],
+      [0.9, 0.42],
+      [0.47, 0.5],
+      [0.98, 0.95],
+      [-0.03, 0.72],
+    ];
+    spots.forEach(([fx, fy], k) => {
+      const t = ((nowT / 1000 + k * 0.9) % 5.4) / 0.9;
+      if (t > 1) return;
+      const a = Math.sin(t * Math.PI);
+      const px = Math.round(lx + fx * sw);
+      const py = Math.round(ly + fy * lg.height * ls);
+      const u = Math.max(2, Math.round(ls / 2));
+      ctx.globalAlpha = le * a;
+      ctx.fillStyle = k % 2 ? '#fff6d6' : cols[k % 4];
+      ctx.fillRect(px - u / 2, py - u * 2.5, u, u * 5);
+      ctx.fillRect(px - u * 2.5, py - u / 2, u * 5, u);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(px - u / 2, py - u / 2, u, u);
+    });
+    ctx.restore();
+  }
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
 
@@ -1051,7 +1192,7 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
     if (row.id === 'collection' || row.header || row === curRow) continue;
     const play = row.id === 'quick' || row.id === 'draft' || row.id === 'online';
     ctx.save();
-    if (enterRow(row.id)) rowBox(RR[row.id], play ? m.accent : c.uiEdge, play ? m.rowPlay : m.row);
+    if (enterRow(row.id)) rowBox(RR[row.id], play ? m.accent : hexA(groupColor(row.id), 0.5), play ? m.rowPlay : m.row);
     ctx.restore();
   }
   const slid = menu.slide(RR[curRow.id], dt, curRow.id === 'collection');
@@ -1062,12 +1203,13 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
     enterRow(curRow.id);
     ctx.save();
     // The highlight breathes gently.
-    ctx.shadowColor = 'rgba(255, 214, 110, 0.5)';
+    const hl = groupColor(curRow.id);
+    ctx.shadowColor = hexA(hl, 0.55);
     ctx.shadowBlur = 12 + 6 * Math.sin(now / 380) - pk * 8;
     ctx.fillStyle = c.ink;
     ctx.fillRect(slid.x - 1 + sh, slid.y - 1 + sh, slid.w + 2 - sh * 2, slid.h + 2 - sh * 2);
     ctx.restore();
-    ctx.fillStyle = c.activeRing;
+    ctx.fillStyle = hl;
     ctx.fillRect(slid.x + 1 + sh, slid.y + 1 + sh, slid.w - 2 - sh * 2, slid.h - 2 - sh * 2);
     ctx.fillStyle = 'rgba(255,255,255,0.35)';
     ctx.fillRect(slid.x + 2 + sh, slid.y + 2 + sh, slid.w - 4 - sh * 2, 2);
@@ -1237,22 +1379,30 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
     return [parts.slice(0, best).join(' · '), parts.slice(best).join(' · ')];
   }
 
+  function isOpenNow(row: MenuRow): boolean {
+    return !!row.open;
+  }
+
   function drawRowText(row: MenuRow, r: { x: number; y: number; w: number; h: number }, on: boolean, play: boolean): void {
     const mid = r.y + r.h / 2;
     if (row.header) {
       // A group heading: its icon in a dark badge, its name big, a chevron, and (closed) a summary line under the name.
       const look = GROUP_LOOK[row.id as GroupId];
       const ink = on ? INK.dark : INK[look.ink];
-      const u = short ? 4 : 6;
-      const bs = 8 * u + 8;
+      const u = short ? 2 : 4;
+      const bs = 16 * u + (short ? 10 : 8);
       const bx = r.x + 18;
       const by = Math.round(mid - bs / 2);
+      // The badge: an ink square with a soft tint of the group color and a lit top edge, then the icon.
       ctx.fillStyle = c.ink;
-      ctx.fillRect(bx, by, bs, bs);
-      ctx.fillStyle = on ? 'rgba(0,0,0,0.25)' : hexA(look.color, 0.18);
+      ctx.fillRect(bx + 2, by, bs - 4, bs);
+      ctx.fillRect(bx, by + 2, bs, bs - 4);
+      ctx.fillStyle = on ? 'rgba(20, 14, 6, 0.85)' : hexA(look.color, 0.16);
       ctx.fillRect(bx + 2, by + 2, bs - 4, bs - 4);
-      ctx.fillStyle = on ? '#2a1c08' : look.color;
-      look.icon.forEach((line, iy) => [...line].forEach((ch, ix) => ch === '#' && ctx.fillRect(bx + 4 + ix * u, by + 4 + iy * u, u, u)));
+      ctx.fillStyle = hexA(look.color, 0.35);
+      ctx.fillRect(bx + 3, by + 2, bs - 6, 2);
+      const bob = isOpenNow(row) ? 0 : Math.round(Math.sin(performance.now() / 420 + bx) * 0.6);
+      ctx.drawImage(iconCanvas(row.id as GroupId), bx + (bs - 16 * u) / 2, by + (bs - 16 * u) / 2 + bob, 16 * u, 16 * u);
       const tx = bx + bs + 14;
       const scale = short ? 4 : 5;
       const summary = !row.open && row.value;
