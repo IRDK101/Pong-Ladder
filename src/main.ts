@@ -1025,7 +1025,14 @@ function frame(dt: number): void {
     }
     if (screen !== 'menu') return;
     drawBackdrop(dt);
-    drawMenu(ctx, theme, view, menu, document.hasFocus() ? menuNote : 'Click the game first so it can hear your keyboard.', menuExtras());
+    try {
+      drawMenu(ctx, theme, view, menu, document.hasFocus() ? menuNote : 'Click the game first so it can hear your keyboard.', menuExtras());
+    } catch (err) {
+      // A drawing bug in one group shouldn't leave a dead screen (the open group is remembered,
+      // so it would come back on every reload): go back to Play and carry on.
+      console.error(err);
+      if (menu.open !== 'gPlay') menu.open = 'gPlay';
+    }
     return;
   }
 
@@ -1381,12 +1388,16 @@ let last = performance.now();
 function loop(now: number): void {
   const dt = Math.min((now - last) / 1000, 1 / 30);
   last = now;
+  // The next frame is booked first, so one bad frame can't stop the game for good.
+  requestAnimationFrame(loop);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.imageSmoothingEnabled = false;
-  frame(dt);
-  drawToasts();
-  keyboard.endFrame();
-  touch.endFrame();
-  requestAnimationFrame(loop);
+  try {
+    frame(dt);
+    drawToasts();
+  } finally {
+    keyboard.endFrame();
+    touch.endFrame();
+  }
 }
 requestAnimationFrame(loop);

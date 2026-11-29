@@ -1292,8 +1292,9 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
   /** A row's entrance (after its group), as alpha and a slide. */
   const rowIn = (id: RowId) => {
     const gid = groupOfRow(id);
-    const gi = gid ? GROUP_IDS.indexOf(gid) : -1;
-    if (gid && !isGroup(id)) {
+    // The group's place among the groups on screen now (career and free play show different sets).
+    const gi = gid ? GROUPS.findIndex((g) => g.id === gid) : -1;
+    if (gid && gi >= 0 && !isGroup(id)) {
       // Rows of a group that just opened fade in one after another.
       const k = GROUPS[gi].ids.indexOf(id);
       return Math.min(menu.enterAmount(nowT, 110 + gi * 60 + k * 28), Math.max(0, Math.min(1, menu.openAmount(nowT - k * 25))));
