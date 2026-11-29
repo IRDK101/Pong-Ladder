@@ -10,6 +10,9 @@ import { updateLabel } from '../version';
 import { panel } from '../render/hud';
 import { drawPixelType, INK, pixelTypeWidth, pxText } from '../render/pixelFont';
 import { pixelFrame } from '../render/frame';
+import { shadeHex } from '../render/prims';
+/** A hex color with alpha. */
+const hexA = (hex: string, a: number) => `rgba(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)}, ${a})`;
 import { pixelText } from '../render/pixelText';
 import type { TeamStats } from '../game/stats';
 import { VENUE_ORDER, VENUES } from '../render/basement';
@@ -213,27 +216,39 @@ let openGroup: GroupId | null = 'gPlay';
 /** Where everything sits for a layout, with `open` expanded. Rows of closed groups have no box. */
 function layoutFor(kind: MenuKind, open: GroupId | null): Partial<Record<RowId, Box>> {
   const out: Partial<Record<RowId, Box>> = {};
-  const col = kind === 'portrait' ? { x: PX, w: PW, y: 470 } : kind === 'short' ? { x: 596, w: 484, y: 18 } : { x: 596, w: 484, y: 48 };
-  out.collection = kind === 'portrait' ? { x: PX, y: 300, w: PW, h: 132 } : kind === 'short' ? { x: LX, y: 340, w: LW, h: 30 } : { x: LX, y: 360, w: LW, h: 132 };
-  const HH = kind === 'short' ? 36 : 42;
-  const gap = kind === 'short' ? 10 : 14;
-  let y = col.y;
-  for (const g of GROUPS) {
+  // The groups fill their column top to bottom: tall headings, bigger rows, and whatever room is
+  // left shared out evenly between the groups.
+  const col = kind === 'portrait' ? { x: PX, w: PW, top: 400, bottom: 975 } : kind === 'short' ? { x: 590, w: 500, top: 12, bottom: 426 } : { x: 590, w: 500, top: 34, bottom: 604 };
+  out.collection = kind === 'portrait' ? { x: PX + 40, y: 300, w: PW - 80, h: 74 } : kind === 'short' ? { x: LX, y: 340, w: LW, h: 30 } : { x: LX - 2, y: 352, w: LW + 4, h: 82 };
+  const HH = kind === 'short' ? 46 : kind === 'portrait' ? 58 : 66;
+  const grow = kind === 'short' ? 1 : 1.18;
+  const rowH = (id: RowId) => Math.round((ROW_H[id] ?? 30) * grow) + (kind === 'short' && (ROW_H[id] ?? 30) < 32 ? 2 : 0);
+  const heights = GROUPS.map((g) => HH + (g.id === open ? 6 + g.ids.reduce((a, id) => a + rowH(id) + 6, 0) + 6 : 0));
+  const total = heights.reduce((a, b) => a + b, 0);
+  const room = col.bottom - col.top - total;
+  const gap = Math.max(8, Math.min(kind === 'short' ? 22 : 40, room / (GROUPS.length - 1)));
+  let y = col.top + Math.max(0, (room - gap * (GROUPS.length - 1)) / 2);
+  GROUPS.forEach((g, gi) => {
     out[g.id] = { x: col.x, y, w: col.w, h: HH };
-    y += HH;
-    if (g.id === open) {
-      y += 4;
+    let ry = y + HH + 6;
+    if (g.id === open)
       for (const id of g.ids) {
-        const h = (ROW_H[id] ?? 30) + (kind === 'short' && (ROW_H[id] ?? 30) < 32 ? 2 : 0);
-        out[id] = { x: col.x + 12, y, w: col.w - 24, h };
-        y += h + 5;
+        const h = rowH(id);
+        out[id] = { x: col.x + 16, y: ry, w: col.w - 28, h };
+        ry += h + 6;
       }
-      y += 8;
-    }
-    y += gap;
-  }
+    y += heights[gi] + gap;
+  });
   return out;
 }
+
+/** Each group's color and its little pixel icon (8×8: '#' is drawn). */
+const GROUP_LOOK: Record<GroupId, { ink: keyof typeof INK; color: string; icon: string[] }> = {
+  gMatch: { ink: 'teal', color: '#4fd6c4', icon: ['........', '.######.', '.#....#.', '.#....#.', '..#..#..', '..#..#..', '...##...', '..####..'] },
+  gRules: { ink: 'coral', color: '#ff8a6b', icon: ['.######.', '.#....#.', '.#.##.#.', '.#....#.', '.#.##.#.', '.#....#.', '.######.', '........'] },
+  gPlay: { ink: 'gold', color: '#ffd166', icon: ['.#......', '.##.....', '.###....', '.####...', '.####...', '.###....', '.##.....', '.#......'] },
+  gMore: { ink: 'cream', color: '#c9b8ff', icon: ['...#....', '...#....', '.#.#.#..', '..###...', '#######.', '..###...', '.#.#.#..', '...#....'] },
+};
 
 /** The group a row belongs to (null for the Collection card). */
 function groupOfRow(id: RowId): GroupId | null {
@@ -956,22 +971,31 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
 
-  // Each group: a pixel frame round its heading (and its rows, when open).
+  // Each group: a pixel frame round its heading (and its rows, when open), in the group's own color.
   const openAmt = menu.openAmount(nowT);
   GROUPS.forEach((g, gi) => {
     const hb = RR[g.id];
-    const ids = menu.open === g.id ? g.ids : [];
+    const look = GROUP_LOOK[g.id];
+    const isOpen = menu.open === g.id;
+    const ids = isOpen ? g.ids : [];
     const last = ids.length ? RR[ids[ids.length - 1]] : hb;
-    const bottom = ids.length ? hb.y + hb.h + (last.y + last.h + 8 - hb.y - hb.h) * openAmt : hb.y + hb.h;
+    const bottom = ids.length ? hb.y + hb.h + (last.y + last.h + 10 - hb.y - hb.h) * openAmt : hb.y + hb.h;
     const e = menu.enterAmount(nowT, 60 + gi * 60);
     if (e <= 0) return;
     ctx.save();
     ctx.globalAlpha = e;
     ctx.translate((1 - e) * 24, 0);
-    pixelFrame(ctx, hb.x, hb.y, hb.w, bottom - hb.y + 4, { edge: menu.open === g.id ? m.accent : c.uiEdge, fill: m.panel, accent: m.accent, ink: c.ink });
+    pixelFrame(ctx, hb.x, hb.y, hb.w, bottom - hb.y + 4, { edge: isOpen ? look.color : shadeHex(look.color, 0.55), fill: m.panel, accent: look.color, ink: c.ink });
+    // A thick colored band down the left edge, and a tinted heading strip.
+    ctx.fillStyle = look.color;
+    ctx.fillRect(hb.x + 4, hb.y + 4, 6, bottom - hb.y - 4);
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.fillRect(hb.x + 8, hb.y + 4, 2, bottom - hb.y - 4);
+    ctx.fillStyle = hexA(look.color, isOpen ? 0.16 : 0.08);
+    ctx.fillRect(hb.x + 10, hb.y + 4, hb.w - 14, hb.h - 6);
     if (ids.length) {
-      ctx.fillStyle = m.accent;
-      ctx.fillRect(hb.x + 12, hb.y + hb.h - 2, (hb.w - 24) * openAmt, 2);
+      ctx.fillStyle = look.color;
+      ctx.fillRect(hb.x + 14, hb.y + hb.h - 2, (hb.w - 28) * openAmt, 2);
     }
     ctx.restore();
   });
@@ -1215,10 +1239,26 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
   function drawRowText(row: MenuRow, r: { x: number; y: number; w: number; h: number }, on: boolean, play: boolean): void {
     const mid = r.y + r.h / 2;
     if (row.header) {
-      // A group heading: its name big, a chevron, and (closed) a one-line summary.
-      const title = row.id === 'gPlay' ? INK.gold : INK.teal;
-      const tw = drawPixelType(ctx, `${row.open ? '▼' : '▶'} ${row.label}`, r.x + 14, mid + 1, short ? 2 : 3, on ? INK.dark : title);
-      if (!row.open && row.value) pxText(ctx, row.value, r.x + r.w - 16, mid + 1, 1, on ? INK.dark : INK.dim, 'right', r.w - tw - 40);
+      // A group heading: its icon in a dark badge, its name big, a chevron, and (closed) a summary line under the name.
+      const look = GROUP_LOOK[row.id as GroupId];
+      const ink = on ? INK.dark : INK[look.ink];
+      const u = short ? 3 : 4;
+      const bs = 8 * u + 8;
+      const bx = r.x + 18;
+      const by = Math.round(mid - bs / 2);
+      ctx.fillStyle = c.ink;
+      ctx.fillRect(bx, by, bs, bs);
+      ctx.fillStyle = on ? 'rgba(0,0,0,0.25)' : hexA(look.color, 0.18);
+      ctx.fillRect(bx + 2, by + 2, bs - 4, bs - 4);
+      ctx.fillStyle = on ? '#2a1c08' : look.color;
+      look.icon.forEach((line, iy) => [...line].forEach((ch, ix) => ch === '#' && ctx.fillRect(bx + 4 + ix * u, by + 4 + iy * u, u, u)));
+      const tx = bx + bs + 14;
+      const scale = short ? 2 : 3;
+      const summary = !row.open && row.value;
+      drawPixelType(ctx, row.label, tx, summary ? mid - (short ? 6 : 8) : mid + 1, scale, ink);
+      if (summary) pxText(ctx, row.value!, tx + 2, mid + (short ? 10 : 15), 1, on ? INK.dark : INK.dim, 'left', r.w - (tx - r.x) - 60);
+      // The chevron on the right, in the group's color.
+      pxText(ctx, row.open ? '▼' : '▶', r.x + r.w - 22, mid + 1, short ? 2 : 3, ink, 'right');
       return;
     }
     const label = on ? INK.dark : INK.dim;
@@ -1370,6 +1410,48 @@ function drawCollectionCard(ctx: CanvasRenderingContext2D, theme: Theme, r: { x:
     ctx.fillRect(x + 1, mid - 4, Math.round((bw - 2) * Math.min(1, ex.xpInto / Math.max(1, ex.xpSpan))), 8);
     const extra = ex.boxes && !ex.nothingLeft ? `${ex.boxes} BOX${ex.boxes === 1 ? '' : 'ES'}!` : ex.pending ? `${ex.pending} TO REVIEW` : `${ex.xpInto}/${ex.xpSpan} XP`;
     pxText(ctx, extra, r.x + r.w - 12, mid, 1, alert || ex.pending ? INK.gold : INK.dim, 'right');
+    return;
+  }
+  if (r.h < 110) {
+    // The compact card under the title: a loot crate, the level in big pixel digits,
+    // a segmented XP bar, and one line on what's waiting.
+    const gold = m.accent;
+    pixelFrame(ctx, r.x, r.y, r.w, r.h, { edge: on ? c.activeRing : alert ? gold : '#8a6a2a', fill: on ? m.rowActive : 'rgba(14, 11, 7, 0.9)', accent: gold, ink: c.ink });
+    // A gold title tab on the frame's top edge.
+    const tab = pixelTypeWidth('COLLECTION', 1) + 16;
+    ctx.fillStyle = c.ink;
+    ctx.fillRect(r.x + 14, r.y - 7, tab + 4, 15);
+    ctx.fillStyle = gold;
+    ctx.fillRect(r.x + 16, r.y - 5, tab, 11);
+    pxText(ctx, on ? '▶ COLLECTION' : 'COLLECTION', r.x + 24, r.y + 1, 1, INK.dark);
+    // The crate (it bounces when a box is waiting), with a count badge.
+    crate(ctx, theme, r.x + 14, r.y + Math.round(r.h / 2) - 32, alert);
+    if (alert) badge(ctx, theme, r.x + 64, r.y + 18, String(ex.boxes));
+    else if (ex.pending) badge(ctx, theme, r.x + 64, r.y + 18, String(ex.pending));
+    const x0 = r.x + 80;
+    const mid = r.y + r.h / 2;
+    const lv = pxText(ctx, `LV ${ex.level}`, x0, mid - 12, 3, INK.cream);
+    if (ex.me) pxText(ctx, ex.me.name, x0 + lv + 12, mid - 12, 1, INK.gold, 'left', r.x + r.w - (x0 + lv + 24));
+    else if (ex.offline) pxText(ctx, 'SAVED HERE', r.x + r.w - 14, mid - 12, 1, INK.dim, 'right');
+    // Segmented XP bar.
+    const segs = 16;
+    const bw = r.x + r.w - 14 - x0 - 70;
+    const sw = Math.floor((bw - (segs - 1) * 2) / segs);
+    const filled = Math.round(segs * Math.min(1, ex.xpInto / Math.max(1, ex.xpSpan)));
+    const by = Math.round(mid + 4);
+    ctx.fillStyle = c.ink;
+    ctx.fillRect(x0 - 2, by - 2, segs * (sw + 2) + 2, 12);
+    for (let k = 0; k < segs; k++) {
+      ctx.fillStyle = k < filled ? gold : '#2e2820';
+      ctx.fillRect(x0 + k * (sw + 2), by, sw, 8);
+      if (k < filled) {
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        ctx.fillRect(x0 + k * (sw + 2), by, sw, 2);
+      }
+    }
+    pxText(ctx, `${ex.xpInto}/${ex.xpSpan} XP`, r.x + r.w - 14, by + 4, 1, INK.dim, 'right');
+    const msg = ex.openToAll ? 'Everything unlocked for now' : ex.progressNote ? ex.progressNote : ex.allAccess ? 'Moderator: everything unlocked' : ex.boxes && !ex.nothingLeft ? `${ex.boxes} loot box${ex.boxes === 1 ? '' : 'es'} to open!` : ex.boxes ? `${ex.boxes} saved for new unlocks` : `Next box at level ${ex.level + 1}`;
+    pxText(ctx, ex.pending ? `${msg} · ${ex.pending} to review` : msg, x0, r.y + r.h - 13, 1, alert || ex.pending || ex.progressNote ? INK.gold : INK.dim, 'left', r.w - 94);
     return;
   }
   panel(ctx, theme, r.x - 14, r.y - 8, r.w + 28, r.h + 16, on ? c.activeRing : alert ? m.accent : c.uiEdge, on ? m.rowActive : m.panel);

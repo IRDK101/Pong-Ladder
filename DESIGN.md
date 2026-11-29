@@ -1337,3 +1337,21 @@ key, to open or close it; right/left on a heading open/close it; up/down walk
 the rows in one column. Focusing a row in a closed group opens that group.
 Tall screens stack title, Collection and the groups; short landscape screens
 (phones) get a smaller title and a one-line Collection row.
+
+## Version 2.16
+
+**Fuller home screen.** The four groups now fill the right side from top to
+bottom: taller headings (66 px), rows about 18% bigger, and the leftover room
+shared out evenly between the groups (and between them and the edges when
+they're short). Each group has its own color and a little pixel icon in a
+dark badge: Match teal (a cup), House rules coral (a rulebook), Play gold (a
+play arrow), More lilac (a star). The color runs down a thick band on the
+group's left edge, tints its heading, frames it when open and draws the rule
+under an open heading. Closed headings show their summary on a second line
+under the name; a chevron on the right says open or closed.
+
+**Collection card.** Smaller and more pixel: a gold "COLLECTION" tab on the
+frame's top edge, the loot crate (bouncing when a box waits, with a count
+badge), the level in big pixel digits, a 16-block segmented XP bar with the
+numbers beside it, and one line on what's waiting. It sits right under the
+title at the title's width.
