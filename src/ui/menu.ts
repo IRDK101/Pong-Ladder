@@ -1,6 +1,6 @@
 // Pre-game menu model (pure) and its canvas drawing.
 
-import { customSide, DEFAULT_CONTROL, makeConfig, type GameConfig, type Controller, type SpotKey } from '../config';
+import { customSide, DEFAULT_CONTROL, PARTNER_CONTROL, makeConfig, type GameConfig, type Controller, type SpotKey } from '../config';
 import type { Theme } from '../theme';
 import type { View } from '../render/renderer';
 import type { Sprite } from '../core/character';
@@ -99,13 +99,19 @@ const players = (mode: GameConfig['players']['mode'], teamSize: 1 | 2 = 2) => (c
   cfg.players.mode = mode;
   cfg.teamSize = teamSize;
 };
+const partner = (cfg: GameConfig) => {
+  players('custom')(cfg);
+  cfg.players.partner = true;
+};
+/** Modes one person can play on one device (mobile mode offers only these). */
+export const SOLO_MODES = ['1v1 vs CPU', '2v2 with a CPU partner'];
 const cpu = (d: GameConfig['players']['cpu']) => (cfg: GameConfig) => {
   cfg.players.cpu = d;
 };
 
 export type OptionId = 'players' | 'cpu' | 'view' | 'table' | 'spot' | 'formation' | 'match' | 'speed' | 'ski';
 /** Home-screen rows. Spot, Cups, Match, View and Ski collision are set on the Table and House rules screens. */
-export type RowId = 'players' | 'cpu' | 'table' | 'speed' | 'rules' | 'playingAs' | 'collection' | 'quick' | 'draft' | 'online' | 'characters' | 'account' | 'leaderboard' | 'help' | 'settings';
+export type RowId = 'players' | 'cpu' | 'table' | 'speed' | 'rules' | 'mobile' | 'playingAs' | 'collection' | 'quick' | 'draft' | 'online' | 'characters' | 'account' | 'leaderboard' | 'help' | 'settings';
 /** Rows that open a drop-down list of their values. */
 export type DropId = 'players' | 'cpu';
 
@@ -118,6 +124,7 @@ const CHOICES: (Choice & { id: OptionId })[] = [
       { label: '2v2 same team vs CPU', apply: players('coop') },
       { label: '1v1 head-to-head', apply: players('versus', 1) },
       { label: '1v1 vs CPU', apply: players('coop', 1) },
+      { label: '2v2 with a CPU partner', apply: partner },
       { label: '2v2 custom line-up', apply: players('custom') },
       { label: '1v1 custom line-up', apply: players('custom', 1) },
     ],
@@ -135,7 +142,7 @@ const CHOICES: (Choice & { id: OptionId })[] = [
 const TABLE_ROW = CHOICES.findIndex((c) => c.id === 'table');
 const choiceIndex = (id: RowId | OptionId) => CHOICES.findIndex((c) => c.id === id);
 
-export type MenuAction = 'draft' | 'quick' | 'online' | 'leaderboard' | 'pickTable' | 'pickCharacters' | 'rules' | 'collection' | 'characters' | 'account' | 'help' | 'settings' | 'backup' | null;
+export type MenuAction = 'draft' | 'quick' | 'online' | 'leaderboard' | 'pickTable' | 'pickCharacters' | 'rules' | 'toggleMobile' | 'collection' | 'characters' | 'account' | 'help' | 'settings' | 'backup' | null;
 
 export interface MenuRow {
   id: RowId;
@@ -179,6 +186,7 @@ const RECTS: Record<RowId, Box> = {
   leaderboard: { x: RX, y: 496, w: RW, h: 28 },
   help: { x: RX, y: 527, w: RW, h: 28 },
   settings: { x: RX, y: 558, w: RW, h: 28 },
+  mobile: { x: RX + RW - 196, y: 624, w: 196, h: 30 },
 };
 
 // Portrait (phones): one column on a 560-wide design — progress, play, match, rules, more.
@@ -200,6 +208,7 @@ const PORTRAIT: Record<RowId, Box> = {
   leaderboard: { x: PX, y: 1051, w: PW, h: 32 },
   help: { x: PX, y: 1087, w: PW, h: 32 },
   settings: { x: PX, y: 1123, w: PW, h: 32 },
+  mobile: { x: PX, y: 1192, w: PW, h: 34 },
 };
 
 // Short landscape screens (phones turned sideways, small windows): no logo and no key legend,
@@ -220,7 +229,8 @@ const SHORT: Record<RowId, Box> = {
   leaderboard: { x: RX, y: 318, w: RW, h: 30 },
   help: { x: RX, y: 352, w: RW, h: 30 },
   settings: { x: RX, y: 386, w: RW, h: 30 },
-  collection: { x: LX, y: 396, w: LW, h: 28 },
+  collection: { x: LX, y: 396, w: LW - 186, h: 28 },
+  mobile: { x: LX + LW - 176, y: 396, w: 176, h: 28 },
 };
 
 /** Which home-screen layout: the full landscape design, the tall phone one, or the short landscape one. */
@@ -348,6 +358,7 @@ export class Menu {
       { id: 'leaderboard', label: 'Leaderboard', action: 'leaderboard' },
       { id: 'help', label: 'How to play', action: 'help' },
       { id: 'settings', label: 'Settings', action: 'settings' },
+      { id: 'mobile', label: 'Mobile mode', value: this.mobileOn ? 'On' : 'Off', action: 'toggleMobile' },
     ];
   }
 
@@ -389,8 +400,28 @@ export class Menu {
   /** The open drop-down list (Mode or CPU level) and its highlighted entry, or null. */
   dropdown: { id: DropId; hi: number } | null = null;
 
+  /** Mobile mode: only modes one person can play on one device. */
+  private mobileOn = false;
+  get mobile(): boolean {
+    return this.mobileOn;
+  }
+  set mobile(on: boolean) {
+    this.mobileOn = on;
+    this.dropdown = null;
+    // A mode that needs a second player on this device switches to 1v1 against the CPU.
+    if (on && !this.dropChoices('players').includes(this.optionIndex('players'))) this.setOption('players', this.optionLabels('players').indexOf('1v1 vs CPU'));
+  }
+
+  /** The entries a drop-down list shows (indexes into the setting's values). */
+  dropChoices(id: DropId): number[] {
+    const labels = this.optionLabels(id);
+    const all = labels.map((_, k) => k);
+    return id === 'players' && this.mobileOn ? all.filter((k) => SOLO_MODES.includes(labels[k])) : all;
+  }
+
   openDropdown(id: DropId): void {
-    this.dropdown = { id, hi: this.optionIndex(id) };
+    const list = this.dropChoices(id);
+    this.dropdown = { id, hi: Math.max(0, list.indexOf(this.optionIndex(id))) };
     this.dropAt = typeof performance !== 'undefined' ? performance.now() : 0;
   }
   closeDropdown(): void {
@@ -400,7 +431,7 @@ export class Menu {
   chooseDropdown(k: number): void {
     const d = this.dropdown;
     if (!d) return;
-    this.setOption(d.id, k);
+    this.setOption(d.id, this.dropChoices(d.id)[k] ?? this.optionIndex(d.id));
     this.dropdown = null;
   }
   private dropAt = 0;
@@ -415,7 +446,7 @@ export class Menu {
     const d = this.dropdown;
     if (!d) return [];
     const r = rowRect(d.id, portrait);
-    const n = this.optionLabels(d.id).length;
+    const n = this.dropChoices(d.id).length;
     const ih = 28;
     const k = kindOf(portrait);
     const bottom = k === 'portrait' ? 1110 : k === 'short' ? SH - 6 : MENU_H - 8;
@@ -445,7 +476,7 @@ export class Menu {
     const dd = this.dropdown;
     if (dd) {
       // An open list: up/down walk it; left/right close it.
-      const n = this.optionLabels(dd.id).length;
+      const n = this.dropChoices(dd.id).length;
       if (dy) dd.hi = (dd.hi + dy + n) % n;
       else if (dx) this.dropdown = null;
       return;
@@ -475,7 +506,9 @@ export class Menu {
       if (rows[this.cursor].action) {
         // Rows that open a screen (Table & cups) hop columns instead.
       } else {
-      this.picks[ci] = (this.picks[ci] + dx + k) % k;
+      // Mobile mode skips modes that need a second player on this device.
+      do this.picks[ci] = (this.picks[ci] + dx + k) % k;
+      while (CHOICES[ci].id === 'players' && this.mobileOn && !SOLO_MODES.includes(CHOICES[ci].values[this.picks[ci]].label));
       this.changeAt = { id: rows[this.cursor].id, dir: Math.sign(dx), at: typeof performance !== 'undefined' ? performance.now() : 0 };
       this.onChange();
       return;
@@ -639,7 +672,10 @@ export class Menu {
     const cfg = structuredClone(base);
     CHOICES.forEach((c, i) => c.values[this.pickOf(i)].apply(cfg));
     cfg.players.mySide = cfg.players.mode === 'coop' ? 'A' : this.mySide;
-    if (cfg.players.mode === 'custom') {
+    if (cfg.players.partner) {
+      cfg.players.control = { ...PARTNER_CONTROL };
+      cfg.players.mySide = 'A';
+    } else if (cfg.players.mode === 'custom') {
       cfg.players.control = { ...this.control };
       cfg.players.mySide = customSide(cfg);
     }
@@ -657,7 +693,7 @@ export function menuLayout(v: View): { s: number; ox: number; oy: number; portra
   const portrait = isPortrait(v);
   const kind: MenuKind = portrait ? 'portrait' : v.height < 540 ? 'short' : 'wide';
   const W = portrait ? 560 : MENU_W;
-  const H = portrait ? 1190 : kind === 'short' ? SH : MENU_H;
+  const H = portrait ? 1258 : kind === 'short' ? SH : MENU_H;
   const s = Math.min(v.width / W, v.height / H);
   return { s, ox: (v.width - W * s) / 2, oy: portrait ? Math.max(0, (v.height - H * s) / 2) : (v.height - H * s) / 2, portrait, kind };
 }
@@ -998,8 +1034,9 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
     if (!d) return;
     const boxes = menu.dropdownRects(kind);
     if (!boxes.length) return;
-    const labels = menu.optionLabels(d.id);
-    const cur = menu.optionIndex(d.id);
+    const choices = menu.dropChoices(d.id);
+    const labels = choices.map((k) => menu.optionLabels(d.id)[k]);
+    const cur = choices.indexOf(menu.optionIndex(d.id));
     const e = menu.dropAmount(now);
     const x = boxes[0].x;
     const y0 = boxes[0].y;
@@ -1130,6 +1167,20 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
         ctx.restore();
         return;
       }
+      if (row.id === 'mobile') {
+        // A compact switch: the words on the left, ON / OFF in a little lit box on the right.
+        pxText(ctx, row.label, r.x + 10, mid, r.w > 300 ? 2 : 1, on ? INK.dark : INK.cream);
+        const v = menu.mobile ? 'ON' : 'OFF';
+        const bw = 44;
+        const bx = r.x + r.w - bw - 6;
+        ctx.fillStyle = c.ink;
+        ctx.fillRect(bx, r.y + 5, bw, r.h - 10);
+        ctx.fillStyle = menu.mobile ? '#4fd6c4' : '#2a2622';
+        ctx.fillRect(bx + 2, r.y + 7, bw - 4, r.h - 14);
+        pxText(ctx, v, bx + bw / 2 + 1, mid, 1, menu.mobile ? INK.dark : INK.dim, 'center');
+        ctx.restore();
+        return;
+      }
       if (row.id === 'rules') {
         pxText(ctx, row.label, r.x + 14, mid, 2, label);
         const lines = twoLines(row.value);
@@ -1204,7 +1255,7 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
     return;
   }
   if (portrait) {
-    pxText(ctx, note || 'Tap a row to choose.', PX, 1183, 1, INK.dim, 'left', PW);
+    pxText(ctx, note || 'Tap a row to choose.', PX, 1246, 1, INK.dim, 'left', PW);
     return;
   }
   // Controls legend.
@@ -1216,7 +1267,7 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
   x += pxText(ctx, 'Team B', x, y + 11, 2, { ...INK.teal, top: '#dbe8ff', bottom: c.teamB }) + 8;
   for (const k of ['←', '↑', '↓', '→']) x += keyCap(ctx, theme, x, y, k);
   x += keyCap(ctx, theme, x, y, 'ENTER') + 22;
-  pxText(ctx, 'arrows move · hit key selects · M sound · F full screen', x, y + 11, 1, INK.dim, 'left', MENU_W - 40 - x);
+  pxText(ctx, 'M sound · F full screen', x, y + 11, 1, INK.dim, 'left', RR.mobile.x - 12 - x);
   if (note) pxText(ctx, note, LX, 604, 2, INK.gold, 'left', MENU_W - LX * 2);
   }
 }
@@ -1563,9 +1614,10 @@ export const HELP: [string, string][] = [
   ['Cup hits', 'Hit a full cup: half. Hit a half cup: gone. Sink: gone, and the sinker gets served to again. Penalties never take your last half cup: the other team has to hit it off.'],
   ['Speed', 'The Speed bar runs from Relaxed (left) through Normal (the middle, the realistic pace) to Masters (right), with small steps in between: further right plays faster with smaller timing windows (saves included). Click or drag the bar, or use \u25c0 \u25b6.'],
   ['Turns', 'Teammates alternate hits. The yellow tag and floor ring show who is up.'],
-  ['Modes', '2v2 head-to-head (split screen gives each team its own camera), or 2v2 same team vs the CPU (WASD = left teammate, arrows = right). 1v1: one player a side makes every hit and serves from alternating halves. Custom line-up: in Players, set each spot to P1 (WASD), P2 (arrows) or the CPU, in any mix (a CPU partner, three CPUs, or CPUs only to watch).'],
+  ['Modes', '2v2 head-to-head (split screen gives each team its own camera), or 2v2 same team vs the CPU (WASD = left teammate, arrows = right). 1v1: one player a side makes every hit and serves from alternating halves. Custom line-up: in Players, set each spot to P1 (WASD), P2 (arrows) or the CPU, in any mix (a CPU partner, three CPUs, or CPUs only to watch). 2v2 with a CPU partner: you and a CPU teammate against two CPUs.'],
   ['Settings', 'Sound volume (M mutes at any time), how fast the aim marker moves, full screen (F), and Back up / restore. Also on the pause card.'],
   ['Table', 'Table & cups opens a screen with four tabs: the table design, the cups (clear, red or blue party cup, wine glass), the drink, and where in the basement the table stands. Cups and drink only change how your screen looks.'],
+  ['Mobile', 'Mobile mode (the switch at the bottom of the home screen, or Settings) gives touch controls: drag the AIM pad to move the marker, tap HIT as the rings meet, and keep dragging as you hit for spin. It offers the modes one person can play on one device: 1v1 vs CPU and 2v2 with a CPU partner, plus Draft and Online matches. Auto turns it on for phones and tablets; Settings can put the aim pad on the right for left-handed play.'],
   ['Rules', 'Mode and CPU level (Noob to Master) open lists of every choice. More rules holds the cup formation, single game or best of 3, the view and ski collision.'],
   ['Scores', 'The corner panels show each team\u2019s rack from above: a solid cup is full, a ring filled halfway is down to half, a faint dotted outline is gone.'],
   ['Unlocks', 'Character XP adds up to your player level. Each level gives a loot box (Collection) with a new table or character. On a shared keyboard, Players sets your team, which earns the XP.'],

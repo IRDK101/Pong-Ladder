@@ -25,7 +25,19 @@ export function setTouchHud(on: boolean): void {
   touchHud = on;
 }
 
+/**
+ * Mobile mode's layout: a dark column down each side (the touch controls and
+ * the team panels live there; the table is drawn between them) and the height
+ * of the team panel at the top of each column.
+ */
+export function mobileLayout(v: { width: number; height: number }): { side: number; top: number } {
+  const side = Math.round(Math.max(128, Math.min(230, v.width * 0.2, v.height * 0.62)));
+  const top = Math.round(Math.max(96, Math.min(150, v.height * 0.37)));
+  return { side, top };
+}
+
 export function renderHud(ctx: CanvasRenderingContext2D, theme: Theme, view: View, game: Game): void {
+  if (touchHud) return drawMobileHud(ctx, theme, view, game);
   // Short screens (a phone on its side) get a smaller HUD so the table stays in view.
   const k = Math.max(0.58, Math.min(1, view.height / 660));
   if (k < 1) {
@@ -36,16 +48,64 @@ export function renderHud(ctx: CanvasRenderingContext2D, theme: Theme, view: Vie
   } else drawHud(ctx, theme, view, game);
 }
 
-function drawHud(ctx: CanvasRenderingContext2D, theme: Theme, v: View, game: Game): void {
+/** Mobile mode: the side columns with a compact team panel at the top of each, then the status and the referee's bar over the game in the middle. */
+function drawMobileHud(ctx: CanvasRenderingContext2D, theme: Theme, view: View, game: Game): void {
+  const c = theme.colors;
+  const { side, top } = mobileLayout(view);
+  const st = game.engine.peek();
+  const pen = st.phase === 'penalty' ? game.penaltyCups()[Math.min(game.penaltyCursor, game.penaltyCups().length - 1)] : undefined;
+  for (const team of ['A', 'B'] as TeamId[]) {
+    const x = team === 'A' ? 0 : view.width - side;
+    // The column: near-black, with a gold inner edge on the side facing the game.
+    ctx.fillStyle = '#0e0c0a';
+    ctx.fillRect(x, 0, side, view.height);
+    ctx.fillStyle = 'rgba(255, 244, 220, 0.03)';
+    for (let y = 0; y < view.height; y += 4) ctx.fillRect(x, y, side, 1);
+    const ex = team === 'A' ? side - 3 : x;
+    ctx.fillStyle = c.ink;
+    ctx.fillRect(ex, 0, 3, view.height);
+    ctx.fillStyle = c.uiEdge;
+    ctx.fillRect(team === 'A' ? side - 5 : x + 3, 0, 2, view.height);
+    const cpuTeam = (team === 'B' && game.cfg.players.mode === 'coop') || (game.cfg.players.mode === 'custom' && allCpu(game.cfg, team));
+    drawColumnPanel(ctx, theme, game, team, st.cups[team], x + 8, 8, side - 18, top - 14, cpuTeam, pen?.team === team ? pen.id : null, team === 'A' ? 0 : 2);
+  }
+  // The middle: status and referee's bar, scaled to the screen's height (clear of the pause button in the corner).
+  const inset = 52;
+  const mid = view.width - side * 2 - inset * 2;
+  const k = Math.max(0.6, Math.min(1, view.height / 620, mid / 480));
+  ctx.save();
+  ctx.translate(side + inset, 0);
+  ctx.scale(k, k);
+  drawHud(ctx, theme, { ...view, width: mid / k, height: view.height / k }, game, false);
+  ctx.restore();
+}
+
+/** A team panel sized for a side column: name and cups left on top, the rack from above under them. */
+function drawColumnPanel(ctx: CanvasRenderingContext2D, theme: Theme, game: Game, team: TeamId, cups: Cup[], x: number, y: number, w: number, h: number, cpuTeam: boolean, picked: string | null, nudge: number): void {
+  const c = theme.colors;
+  const col = teamColor(theme, team);
+  pixelFrame(ctx, x + nudge, y, w, h, { edge: col, fill: '#16130f', accent: col, ink: c.ink });
+  const ink = { top: team === 'A' ? '#ffd9d2' : '#dbe8ff', bottom: col, outline: c.ink, shadow: 'rgba(0,0,0,0.6)' };
+  const live = cups.filter((k) => k.state !== 'removed');
+  const big = w >= 170 ? 2 : 1;
+  drawPixelType(ctx, cpuTeam ? 'CPU' : `TEAM ${team}`, x + nudge + 10, y + 14, big, ink, 'left');
+  drawPixelType(ctx, String(live.length), x + nudge + w - 10, y + 14, big, { top: '#fffaf0', bottom: '#f3dcae', outline: c.ink, shadow: 'rgba(0,0,0,0.6)' }, 'right');
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  const ry = y + 24 + big * 2;
+  ctx.fillRect(x + nudge + 8, ry, w - 16, h - (ry - y) - 8);
+  drawRack(ctx, theme, game, team, cups, x + nudge + 8, ry, w - 16, h - (ry - y) - 8, picked);
+}
+
+function drawHud(ctx: CanvasRenderingContext2D, theme: Theme, v: View, game: Game, teams = true): void {
   const st = game.engine.peek();
   const c = theme.colors;
   const W = v.width;
   const M = 12; // margin from the screen edge
 
   // --- Team panels in the top corners: the team, its players, and an overhead diagram of its cups.
-  const teamW = Math.min(270, Math.floor((W - 3 * M) / 2));
+  const teamW = teams ? Math.min(270, Math.floor((W - 3 * M) / 2)) : 0;
   const pen = st.phase === 'penalty' ? game.penaltyCups()[Math.min(game.penaltyCursor, game.penaltyCups().length - 1)] : undefined;
-  for (const team of ['A', 'B'] as TeamId[]) {
+  if (teams) for (const team of ['A', 'B'] as TeamId[]) {
     const left = team === 'A';
     const x = left ? M : W - M - teamW;
     const cpuTeam = (team === 'B' && game.cfg.players.mode === 'coop') || (game.cfg.players.mode === 'custom' && allCpu(game.cfg, team));
@@ -79,7 +139,7 @@ function drawHud(ctx: CanvasRenderingContext2D, theme: Theme, v: View, game: Gam
   // On narrow screens the pill drops below the team panels instead of squeezing between them.
   const narrow = W - 2 * (teamW + M * 2) < Math.min(want, 300);
   const sw = narrow ? Math.min(W - 2 * M, want) : Math.min(W - 2 * (teamW + M * 2), want);
-  const sy = narrow ? M + TEAM_H + 10 : M;
+  const sy = narrow && teams ? M + TEAM_H + 10 : M;
   const urgent = st.phase === 'penalty' || !!st.rally?.cupAtRisk;
   panel(ctx, theme, W / 2 - sw / 2, sy, sw, 52, urgent ? c.penaltyCursor : c.uiEdge);
   ctx.textAlign = 'center';
@@ -109,7 +169,7 @@ function drawHud(ctx: CanvasRenderingContext2D, theme: Theme, v: View, game: Gam
   const newest = game.messages[game.messages.length - 1]?.text ?? '';
   ctx.font = theme.fonts.bar;
   // With touch controls in the bottom corners, the bar sits under the status pill instead.
-  const mw = Math.min(touchHud ? Math.max(300, W * 0.46) : W - 2 * M, Math.max(ctx.measureText(newest).width, ctx.measureText(hint).width * 0.86) + 48);
+  const mw = Math.min(touchHud ? W - 2 * M : W - 2 * M, Math.max(ctx.measureText(newest).width, ctx.measureText(hint).width * 0.86) + 48);
   const mh = 46;
   const my = touchHud ? sy + 52 + 8 : v.height - M - mh;
   panel(ctx, theme, W / 2 - mw / 2, my, mw, mh, c.uiEdge);

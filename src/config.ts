@@ -14,6 +14,8 @@ export type Controller = 'p1' | 'p2' | 'cpu';
 export type SpotKey = 'A-left' | 'A-right' | 'B-left' | 'B-right';
 /** A custom line-up's starting point: you and a CPU partner against a CPU and a second human. */
 export const DEFAULT_CONTROL: Record<SpotKey, Controller> = { 'A-left': 'p1', 'A-right': 'cpu', 'B-left': 'cpu', 'B-right': 'p2' };
+/** "2v2 with a CPU partner": you on the left of Team A, CPUs everywhere else. */
+export const PARTNER_CONTROL: Record<SpotKey, Controller> = { 'A-left': 'p1', 'A-right': 'cpu', 'B-left': 'cpu', 'B-right': 'cpu' };
 
 /** The spots a team plays from (just its left one in 1v1). */
 export function teamSpots(cfg: Pick<GameConfig, 'teamSize'>): ('left' | 'right')[] {
@@ -77,7 +79,7 @@ export interface GameConfig {
    * or a custom line-up (`control`: who plays each spot, P1 keys, P2 keys or the CPU).
    * mySide: which team the signed-in player is on (their XP and unlocks); always A against the CPU.
    */
-  players: { mode: 'versus' | 'coop' | 'custom'; cpu: Difficulty; mySide?: 'A' | 'B'; control?: Partial<Record<SpotKey, Controller>> };
+  players: { mode: 'versus' | 'coop' | 'custom'; cpu: Difficulty; mySide?: 'A' | 'B'; control?: Partial<Record<SpotKey, Controller>>; /** A custom line-up fixed as you + a CPU partner against two CPUs. */ partner?: boolean };
   /** Players per team: 2 (the standard four-player game) or 1 (1v1: one player covers both halves of their end). */
   teamSize: 1 | 2;
   /** Which table in the basement the game is played at (visual only: every table plays by the same rules). */

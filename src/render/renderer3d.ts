@@ -169,6 +169,12 @@ function bitmap(s: Sprite): HTMLCanvasElement {
 }
 
 /** The viewports for a layout, in main-canvas pixels. */
+/** Mobile mode keeps a column free on each side for the touch controls: the scene is drawn between them. */
+let inset = { left: 0, right: 0 };
+export function setSceneInset(left: number, right: number): void {
+  inset = { left: Math.max(0, left), right: Math.max(0, right) };
+}
+
 export function viewports(cfg: GameConfig, v: View, layout: Layout): Viewport[] {
   // The scene fills the canvas; the HUD bars are drawn over its top and bottom edges.
   const top = 0;
@@ -191,11 +197,13 @@ export function viewports(cfg: GameConfig, v: View, layout: Layout): Viewport[] 
       front: buffer(`${team}-front-${bw}x${bh}`, bw, bh),
     };
   };
+  const x0 = inset.left;
+  const width = Math.max(1, v.width - inset.left - inset.right);
   if (layout === 'split') {
-    const half = Math.floor((v.width - 4) / 2);
-    return [make('A', 0, half), make('B', v.width - half, half)];
+    const half = Math.floor((width - 4) / 2);
+    return [make('A', x0, half), make('B', x0 + width - half, half)];
   }
-  return [make(layout === 'behindB' ? 'B' : 'A', 0, v.width)];
+  return [make(layout === 'behindB' ? 'B' : 'A', x0, width)];
 }
 
 let lastViewports: Viewport[] = [];

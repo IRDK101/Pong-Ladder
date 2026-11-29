@@ -10,11 +10,11 @@ import { Game, idleInput, POSITIONS, type Roster, type TeamInput } from './game/
 import { CpuController, type Difficulty } from './game/ai';
 import { coopInput, leadSide } from './game/controllers';
 import { cameraFrame, teamCamera } from './render/camera';
-import { pickCup3D, renderGame3D } from './render/renderer3d';
+import { pickCup3D, renderGame3D, setSceneInset } from './render/renderer3d';
 import { isTyping, Keyboard } from './input/keyboard';
-import { TouchControls } from './input/touch';
+import { isTouchDevice, TouchControls } from './input/touch';
 import { makeView } from './render/renderer';
-import { renderHud, setTouchHud } from './render/hud';
+import { mobileLayout, renderHud, setTouchHud } from './render/hud';
 import { setCameraZoom } from './render/camera';
 import { RulesScreen } from './ui/rules';
 import { HELP, speedStepOf, Menu, drawEndScreen, drawHelp, drawMenu, menuLayout, rowRect, type MenuAction, type MenuExtras, type MenuKind } from './ui/menu';
@@ -60,15 +60,15 @@ resize();
 window.addEventListener('resize', resize);
 
 const keyboard = new Keyboard(baseCfg);
-// Phones and tablets: a drag pad and HIT button stand in for Player 1's keys.
+// Mobile mode: a drag pad and HIT button stand in for Player 1's keys, and only one-player modes are offered.
 const touch = new TouchControls();
+/** A finger has touched the screen this visit (Auto then turns mobile mode on, in case the device wasn't recognized). */
+let sawTouch = false;
 touch.onPause = () => {
   if (screen === 'playing' && !paused) showPause();
   // On the end screens the button reads MENU: the same as Escape.
   else if (screen === 'gameEnd' || screen === 'matchEnd') window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }));
 };
-setTouchHud(touch.enabled);
-if (touch.enabled) setCameraZoom(1.18);
 
 /** The team Player 1's keys (and the touch controls) play for in this game. */
 function p1Team(g: Game): TeamId {
@@ -620,7 +620,7 @@ function menuExtras(): MenuExtras {
     tableArt: tableArt(theme, cfg.design),
     cupLine: `${CUP_STYLES.find((x) => x.id === cupLook().style)?.name ?? ''} · ${DRINKS.find((x) => x.id === cupLook().drink)?.name ?? ''}`,
     otherTeam: (() => {
-      const other = otherPinnedFor(cfg, selection, cfg.players.mode === 'coop' ? account.everyone() : account.usable(), pins);
+      const other = otherPinnedFor(cfg, selection, cfg.players.mode === 'coop' || cfg.players.partner ? account.everyone() : account.usable(), pins);
       return otherSlots(cfg).map((k) => {
         const c = other[k];
         if (!c) return null;
@@ -639,7 +639,7 @@ function menuExtras(): MenuExtras {
 function quickFor(cfg: GameConfig): Roster {
   const mine = account.usable();
   const pins = pinnedFor(cfg, selection, mine);
-  if (cfg.players.mode === 'coop') return quickRoster({ A: mine, B: account.everyone() }, cfg.teamSize, Math.random, { ...pins, ...otherPinnedFor(cfg, selection, account.everyone(), pins) });
+  if (cfg.players.mode === 'coop' || cfg.players.partner) return quickRoster({ A: mine, B: account.everyone() }, cfg.teamSize, Math.random, { ...pins, ...otherPinnedFor(cfg, selection, account.everyone(), pins) });
   return quickRoster(mine, cfg.teamSize, Math.random, { ...pins, ...otherPinnedFor(cfg, selection, mine, pins) });
 }
 
@@ -663,8 +663,34 @@ try {
 } catch {
   /* the defaults */
 }
+/** Is mobile mode on: set by the player, or (Auto) on phones and tablets. */
+function mobileOn(): boolean {
+  return prefs.mobile === 'on' || (prefs.mobile === 'auto' && (isTouchDevice() || sawTouch));
+}
+/** Put mobile mode into effect: touch controls, one-player modes, the closer camera and the side columns. */
+function applyMobile(): void {
+  const on = mobileOn();
+  touch.setMode(on);
+  menu.mobile = on;
+  setTouchHud(on);
+  setCameraZoom(on ? 1.18 : 1);
+  if (!on) setSceneInset(0, 0);
+  touchLayoutKey = '';
+}
+let touchLayoutKey = '';
+window.addEventListener(
+  'touchstart',
+  () => {
+    if (sawTouch) return;
+    sawTouch = true;
+    if (prefs.mobile === 'auto' && !touch.enabled) applyMobile();
+  },
+  { passive: true, capture: true },
+);
+
 function applyPrefs(): void {
   kv.setItem(PREFS_KEY, JSON.stringify(prefs));
+  applyMobile();
   setVolume(VOLUMES[prefs.volume]);
   baseCfg.hitting.aimSpeed = BASE_AIM_SPEED * AIM_PACE[prefs.aim];
   // A match in progress takes the new aim speed too.
@@ -752,6 +778,11 @@ function runMenuAction(action: MenuAction): void {
       return openPanel(() => settingsScreen.show());
     case 'backup':
       return openPanel(() => showBackup(overlay, store, () => openPanel(() => settingsScreen.show())));
+    case 'toggleMobile':
+      prefs.mobile = mobileOn() ? 'off' : 'on';
+      applyPrefs();
+      flash(mobileOn() ? 'Mobile mode on: touch controls, one-player modes' : 'Mobile mode off');
+      return;
     case 'rules':
       return openPanel(() => rulesScreen.show());
     case 'help':
@@ -780,8 +811,17 @@ function drawBackdrop(dt: number): void {
 function frame(dt: number): void {
   // Touch controls: during a match (not while paused), and just HIT and MENU on the end screens.
   const inMatch = screen === 'playing' || screen === 'gameEnd' || screen === 'matchEnd';
-  if (touch.enabled && !touch.visible && inMatch) setTouchHud(true), setCameraZoom(1.18);
   touch.show(inMatch && !(screen === 'playing' && paused), screen !== 'playing');
+  // The side columns: the scene is drawn between them during a match in mobile mode.
+  if (touch.enabled && inMatch) {
+    const ml = mobileLayout(view);
+    setSceneInset(ml.side, ml.side);
+    const key = `${view.width}x${view.height}:${prefs.leftHanded}`;
+    if (key !== touchLayoutKey) {
+      touchLayoutKey = key;
+      touch.layout({ ...ml, width: view.width, height: view.height, leftHanded: prefs.leftHanded });
+    }
+  } else setSceneInset(0, 0);
   if (touch.visible && game && screen === 'playing') {
     const p = game.activePlayer(p1Team(game)) ?? { team: p1Team(game), side: 'left' as const };
     const list = game.participant(p).hitStyles;

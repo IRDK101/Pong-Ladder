@@ -65,18 +65,43 @@ describe('pre-game menu', () => {
     m.focus('players');
     m.activate();
     m.move(-1, 0);
-    expect(m.dropdown!.hi).toBe(5);
+    expect(m.dropdown!.hi).toBe(6);
     m.move(0, 1);
     expect(m.dropdown).toBeNull();
     expect(m.config().players.mode).toBe('versus');
     // Clicking a list's row toggles it; each entry has a box on screen.
     const i = m.rows().findIndex((r) => r.id === 'players');
     m.click(i, 300);
-    expect(m.dropdownRects()).toHaveLength(6);
+    expect(m.dropdownRects()).toHaveLength(7);
     const b = m.dropdownRects()[3];
     expect(m.dropdownAt(b.x + 5, b.y + 5)).toBe(3);
     m.chooseDropdown(3);
     expect(m.config()).toMatchObject({ teamSize: 1, players: { mode: 'coop' } });
+  });
+
+  it('mobile mode offers only one-player modes; 2v2 with a CPU partner is you plus three CPUs', () => {
+    const m = new Menu();
+    m.mobile = true;
+    // Head-to-head (two people on one device) switches to 1v1 against the CPU.
+    expect(m.config()).toMatchObject({ teamSize: 1, players: { mode: 'coop' } });
+    m.focus('players');
+    m.activate();
+    expect(m.dropdownRects()).toHaveLength(2);
+    m.move(1, 0);
+    m.activate();
+    const cfg = m.config();
+    expect(cfg.teamSize).toBe(2);
+    expect(cfg.players).toMatchObject({ mode: 'custom', partner: true, mySide: 'A', control: { 'A-left': 'p1', 'A-right': 'cpu', 'B-left': 'cpu', 'B-right': 'cpu' } });
+    // Left/right on the Mode row skip the modes that need a second player.
+    m.move(0, 1);
+    expect(m.optionValue('players')).toBe('1v1 vs CPU');
+    m.move(0, -1);
+    expect(m.optionValue('players')).toBe('2v2 with a CPU partner');
+    expect(m.rows().find((r) => r.id === 'mobile')!.value).toBe('On');
+    m.mobile = false;
+    m.focus('players');
+    m.activate();
+    expect(m.dropdownRects()).toHaveLength(7);
   });
 
   it('house rules are set by index (the House rules screen); Speed stays on the home screen', () => {

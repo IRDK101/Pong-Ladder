@@ -269,7 +269,7 @@ export function otherPinnedFor(cfg: GameConfig, sel: Selection, pool: Character[
 
 /** Against the CPU: the CPU team's picks (kept for callers that only mean the CPU). */
 export function cpuPinnedFor(cfg: GameConfig, sel: Selection, everyone: Character[], mine: Partial<Record<PositionKey, Character>> = {}): Partial<Record<PositionKey, Character>> {
-  return cfg.players.mode === 'coop' ? otherPinnedFor(cfg, sel, everyone, mine) : {};
+  return cfg.players.mode === 'coop' || cfg.players.partner ? otherPinnedFor(cfg, sel, everyone, mine) : {};
 }
 
 export function playingAsLabel(cfg: GameConfig, sel: Selection, usable: Character[]): string {
@@ -282,6 +282,7 @@ export function playingAsLabel(cfg: GameConfig, sel: Selection, usable: Characte
 
 /** The Players row's value: which team is yours. */
 export function playersLabel(cfg: GameConfig): string {
+  if (cfg.players.partner) return 'You + CPU vs CPU';
   if (cfg.players.mode === 'custom') {
     // The line-up at a glance: "P1 + CPU vs CPU + P2".
     const NAME = { p1: 'P1', p2: 'P2', cpu: 'CPU' } as const;
@@ -316,7 +317,9 @@ export class CharacterPicker {
   show(): void {
     const cfg = this.cfg();
     const a = this.account;
-    const vsCpu = cfg.players.mode === 'coop';
+    // "2v2 with a CPU partner" plays like a game against the CPU, with a CPU teammate on your side.
+    const partner = !!cfg.players.partner;
+    const vsCpu = cfg.players.mode === 'coop' || partner;
     const versus = cfg.players.mode === 'versus';
     const myTeam: 'A' | 'B' = vsCpu ? 'A' : (cfg.players.mySide ?? 'A');
     if (!this.sel.cpu) this.sel.cpu = [null, null];
@@ -329,13 +332,14 @@ export class CharacterPicker {
     const list = cpuSide ? this.sel.cpu : this.sel.chars;
     const byId = new Map(a.everyone().map((c) => [c.id, c]));
     const solo = slots.length === 1;
-    const custom = cfg.players.mode === 'custom';
+    const custom = cfg.players.mode === 'custom' && !partner;
     const teamOf = (side: 'mine' | 'cpu'): 'A' | 'B' => (side === 'mine' ? myTeam : myTeam === 'A' ? 'B' : 'A');
     const CTL_LABEL: Record<Controller, string> = { p1: 'P1 · WASD', p2: 'P2 · arrows', cpu: 'CPU' };
     const roleOf = (side: 'mine' | 'cpu', i: number) => {
       if (custom) return `${solo ? '' : i ? 'Right · ' : 'Left · '}${CTL_LABEL[controllerOf(cfg, teamOf(side), i ? 'right' : 'left')]}`;
       if (side === 'cpu') return vsCpu ? (solo ? 'CPU' : i ? 'CPU · right' : 'CPU · left') : solo ? 'Opponent' : i ? 'Right' : 'Left';
       if (solo) return 'You';
+      if (partner) return i ? 'CPU partner · right' : 'You · left';
       return vsCpu ? (i ? 'You · right · arrows' : 'You · left · WASD') : i ? 'You · right' : 'You · left';
     };
     const card = (side: 'mine' | 'cpu', i: number, k: number) => {

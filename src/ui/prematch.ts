@@ -176,7 +176,7 @@ export class PrematchFlow {
 
 
   private get coop(): boolean {
-    return this.cfg.players.mode === 'coop';
+    return this.cfg.players.mode === 'coop' || !!this.cfg.players.partner;
   }
 
   /** Players per team (1 in 1v1). */

@@ -1205,3 +1205,28 @@ replayed, which made a ball that clipped the very edge of the table drop off
 the end for a few frames on the guest's screen. The online tests give the
 guest seeded randomness, so they're repeatable, and a new point's toss is no
 longer counted as the hit window "flickering".
+
+## Version 2.11
+
+**Mobile mode.** A switch on the home screen (bottom right; beside the
+Collection row on short screens) and a Settings row (Auto / On / Off) turn
+mobile mode on. Auto turns it on for phones and tablets, and also the first
+time a finger touches the screen, in case the device wasn't recognized. The
+choice is saved on that device. Mobile mode brings the touch controls, the
+"turn your phone sideways" screen in portrait, a closer camera, and only the
+modes one person can play on one device: the Mode list shows 1v1 vs CPU and
+the new 2v2 with a CPU partner (head-to-head and the other line-ups need a
+second player on the same device, so they're hidden, and a saved one switches
+to 1v1 vs CPU). Draft and Online matches stay.
+
+**2v2 with a CPU partner** (on every device): you on the left of Team A, a
+CPU teammate on the right, two CPUs on Team B. You pick your partner's
+character in Players and in the draft, as you pick the CPU's.
+
+**Touch layout.** During a match the screen has a dark column down each side
+and the table is drawn between them, so no control covers the game. The aim
+column holds the AIM pad; the other holds HIT with the two style buttons
+above it. Each column starts with a compact team panel (team, cups left and
+the rack from above). The status pill and the referee's bar sit at the top of
+the middle, clear of the small pause button in its corner. Settings > Touch
+controls: Aim right mirrors the columns for left-handed play.

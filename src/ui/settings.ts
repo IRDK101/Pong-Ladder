@@ -11,16 +11,22 @@ export interface Prefs {
   /** Index into VOLUMES (0 = off). */
   volume: number;
   aim: AimPace;
+  /** Mobile mode: touch controls and one-player modes. Auto turns it on for phones and tablets. */
+  mobile: 'auto' | 'on' | 'off';
+  /** Mobile controls mirrored: the aim pad on the right, HIT on the left. */
+  leftHanded: boolean;
 }
 
 export const PREFS_KEY = 'dartmouth-pong/prefs/v1';
-export const DEFAULT_PREFS: Prefs = { volume: 2, aim: 'normal' };
+export const DEFAULT_PREFS: Prefs = { volume: 2, aim: 'normal', mobile: 'auto', leftHanded: false };
 
 export function cleanPrefs(v: unknown): Prefs {
   const o = (v ?? {}) as Partial<Prefs>;
   return {
     volume: typeof o.volume === 'number' && VOLUMES[o.volume] !== undefined ? o.volume : DEFAULT_PREFS.volume,
     aim: o.aim === 'slow' || o.aim === 'fast' ? o.aim : 'normal',
+    mobile: o.mobile === 'on' || o.mobile === 'off' ? o.mobile : 'auto',
+    leftHanded: o.leftHanded === true,
   };
 }
 
@@ -93,6 +99,8 @@ export class SettingsScreen {
         }),
         choice('Aim speed', 'How fast the marker moves (Shift still slows it)', [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']] as [AimPace, string][], p.aim, (v) => (p.aim = v)),
         full,
+        choice('Mobile mode', 'Touch controls, and only modes one person can play. Auto: on for phones and tablets', [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']] as [Prefs['mobile'], string][], p.mobile, (v) => (p.mobile = v)),
+        choice('Touch controls', 'Which thumb aims (the other one hits)', [[false, 'Aim left'], [true, 'Aim right']] as [boolean, string][], p.leftHanded, (v) => (p.leftHanded = v)),
         ...(() => {
           const open = this.backup();
           return open

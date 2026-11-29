@@ -1,7 +1,8 @@
-// Touch controls for phones and tablets: a drag pad for aiming (bottom left)
-// and a big HIT button with two style buttons (bottom right), plus a pause
-// button. They stand in for Player 1's keys (Team A: WASD, Space, Q / E), so
-// every mode that Player 1 can play works by touch too.
+// Touch controls for mobile mode: a drag pad for aiming and a big HIT button
+// with two style buttons, each in its own dark column beside the game (the
+// table is drawn between them, so nothing covers it), plus a small pause
+// button. Left-handed players can swap the columns. The controls stand in for
+// Player 1's keys (Team A: WASD, Space, Q / E).
 //
 // The pad works like a laptop trackpad: dragging moves the crosshair by how
 // far the thumb travels, wherever on the pad it started. Once the timing rings
@@ -18,57 +19,71 @@ const SPIN_SPEED = 140;
 /** True on devices whose main pointer is a finger. */
 export function isTouchDevice(): boolean {
   try {
-    return (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) || (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0 && !matchMedia('(pointer: fine)').matches);
+    if (typeof matchMedia !== 'function') return false;
+    if (matchMedia('(pointer: coarse)').matches || matchMedia('(hover: none)').matches) return true;
+    return typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0 && !matchMedia('(pointer: fine)').matches;
   } catch {
     return false;
   }
 }
 
+/** Where the controls go, in CSS pixels (from the HUD's mobile layout). */
+export interface TouchLayout {
+  /** Width of each side column. */
+  side: number;
+  /** Height reserved at the top of each column for the team panels. */
+  top: number;
+  width: number;
+  height: number;
+  /** Aim pad on the right, HIT on the left. */
+  leftHanded: boolean;
+}
+
+const NOTCH = 'polygon(0 4px, 4px 4px, 4px 0, calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 4px calc(100% - 4px), 0 calc(100% - 4px))';
 const CSS = `
-  #touch { position: fixed; inset: 0; pointer-events: none; z-index: 5; user-select: none; -webkit-user-select: none; touch-action: none; }
+  #touch { position: fixed; inset: 0; pointer-events: none; z-index: 5; user-select: none; -webkit-user-select: none; touch-action: none; font-family: monospace; }
   #touch[hidden] { display: none; }
-  #touch .t-pad, #touch .t-btn { pointer-events: auto; position: absolute; touch-action: none; -webkit-tap-highlight-color: transparent; }
+  #touch .t-pad, #touch .t-btn { pointer-events: auto; position: absolute; touch-action: none; -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
   #touch .t-pad {
-    left: calc(14px + env(safe-area-inset-left)); bottom: calc(14px + env(safe-area-inset-bottom));
-    width: min(38vh, 190px); height: min(38vh, 190px);
-    background: rgba(12, 10, 8, 0.55);
-    background-image: linear-gradient(rgba(255,209,102,0.10) 2px, transparent 2px), linear-gradient(90deg, rgba(255,209,102,0.10) 2px, transparent 2px);
+    background: #141210;
+    background-image: linear-gradient(rgba(255,209,102,0.07) 2px, transparent 2px), linear-gradient(90deg, rgba(255,209,102,0.07) 2px, transparent 2px);
     background-size: 25% 25%; background-position: -1px -1px;
-    border: 3px solid #0b0806; box-shadow: inset 0 0 0 2px #5c4d28, 0 4px 0 rgba(0,0,0,0.45);
-    clip-path: polygon(0 4px, 4px 4px, 4px 0, calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 4px calc(100% - 4px), 0 calc(100% - 4px));
+    border: 3px solid #0b0806; box-shadow: inset 0 0 0 2px #5c4d28, inset 0 4px 0 rgba(255,255,255,0.04), 0 4px 0 rgba(0,0,0,0.45);
+    clip-path: ${NOTCH};
   }
+  #touch .t-pad::before, #touch .t-pad::after { content: ''; position: absolute; background: rgba(255,209,102,0.22); left: 50%; top: 50%; }
+  #touch .t-pad::before { width: 26px; height: 2px; margin: -1px 0 0 -13px; }
+  #touch .t-pad::after { width: 2px; height: 26px; margin: -13px 0 0 -1px; }
   #touch .t-pad.on { box-shadow: inset 0 0 0 2px #ffd166, 0 4px 0 rgba(0,0,0,0.45); }
-  #touch .t-pad .t-label { position: absolute; left: 8px; top: 6px; font: bold 11px monospace; letter-spacing: 0.1em; color: rgba(255,209,102,0.7); }
-  #touch .t-thumb { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; background: #ffd166; border: 3px solid #0b0806; display: none; }
+  #touch .t-label { position: absolute; left: 9px; top: 7px; font: bold 10px monospace; letter-spacing: 0.14em; color: rgba(255,209,102,0.75); pointer-events: none; }
+  #touch .t-hint { position: absolute; left: 0; right: 0; bottom: 7px; text-align: center; font: bold 9px monospace; letter-spacing: 0.08em; color: rgba(255,244,220,0.35); pointer-events: none; }
+  #touch .t-thumb { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; background: #ffd166; border: 3px solid #0b0806; display: none; pointer-events: none; }
   #touch .t-pad.on .t-thumb { display: block; }
   #touch .t-btn {
-    display: flex; align-items: center; justify-content: center; font: bold 15px monospace; letter-spacing: 0.06em;
+    display: flex; align-items: center; justify-content: center; text-align: center; font: bold 15px monospace; letter-spacing: 0.06em; padding: 2px 4px;
     color: #2a1c08; background: #ffd166; border: 3px solid #0b0806; border-bottom-width: 7px;
-    box-shadow: inset 0 0 0 2px #fff1b8, inset 0 -4px 0 #c8902a;
-    clip-path: polygon(0 4px, 4px 4px, 4px 0, calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 4px calc(100% - 4px), 0 calc(100% - 4px));
+    box-shadow: inset 0 0 0 2px #fff1b8, inset 0 -4px 0 #c8902a; clip-path: ${NOTCH};
   }
   #touch .t-btn.down { transform: translateY(4px); border-bottom-width: 3px; }
-  #touch .t-hit { right: calc(16px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); width: min(30vh, 140px); height: min(30vh, 140px); font-size: 22px; }
-  #touch .t-style { right: calc(16px + env(safe-area-inset-right) + min(30vh, 140px) + 10px); width: min(17vh, 86px); height: min(13vh, 56px); font-size: 11px; color: #c9fff4; background: #1d1b19; box-shadow: inset 0 0 0 2px #4fd6c4; text-align: center; line-height: 1.1; padding: 2px; }
-  #touch .t-style.s2 { bottom: calc(16px + env(safe-area-inset-bottom) + min(13vh, 56px) + 10px); }
-  #touch .t-style.s3 { bottom: calc(16px + env(safe-area-inset-bottom)); }
-  #touch .t-pause { left: 50%; transform: translateX(-50%); bottom: calc(10px + env(safe-area-inset-bottom)); width: 44px; height: 36px; font-size: 14px; color: #fff4dc; background: #1d1b19; box-shadow: inset 0 0 0 2px #5c4d28; opacity: 0.85; }
-  #touch .t-pause.down { transform: translateX(-50%) translateY(3px); }
+  #touch .t-hit { font-size: 24px; letter-spacing: 0.12em; }
+  #touch .t-style { font-size: 9px; line-height: 1.05; letter-spacing: 0.02em; padding: 1px 3px; color: #c9fff4; background: #1d1b19; box-shadow: inset 0 0 0 2px #4fd6c4; overflow: hidden; word-break: break-word; }
+  #touch .t-style.picked { background: #1f3f3a; }
+  #touch .t-pause { font-size: 12px; color: #fff4dc; background: #1d1b19; box-shadow: inset 0 0 0 2px #5c4d28; border-bottom-width: 5px; }
   #touch.ends .t-pad, #touch.ends .t-style { display: none; }
-  #touch.ends .t-pause { width: 64px; }
   #rotate { position: fixed; inset: 0; z-index: 50; display: none; flex-direction: column; gap: 18px; align-items: center; justify-content: center; background: #0b0806; color: #fff4dc; font: bold 16px monospace; text-align: center; padding: 24px; }
   #rotate .phone { width: 46px; height: 80px; border: 4px solid #ffd166; position: relative; animation: rot 1.8s ease-in-out infinite; }
   #rotate .phone::after { content: ''; position: absolute; left: 50%; bottom: 5px; width: 8px; height: 8px; margin-left: -4px; background: #ffd166; }
   @keyframes rot { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(90deg); } }
-  @media (orientation: portrait) { html.touch #rotate { display: flex; } }
+  @media (orientation: portrait) { html.mobile-mode #rotate { display: flex; } }
 `;
 
 export class TouchControls {
   readonly root: HTMLDivElement;
   private pad: HTMLDivElement;
   private thumb: HTMLDivElement;
+  private hit: HTMLButtonElement;
   private styleBtns: HTMLButtonElement[] = [];
-  private pauseBtn!: HTMLButtonElement;
+  private pauseBtn: HTMLButtonElement;
   /** Thumb travel since the last read (px, screen axes). */
   private dx = 0;
   private dy = 0;
@@ -81,13 +96,13 @@ export class TouchControls {
   /** Presses since the last read: HIT (style 0) or a style button (1, 2). */
   private presses: (0 | 1 | 2)[] = [];
   private hitWasPressed = false;
+  private frameInput: TeamInput | null = null;
   /** Called when the pause button is tapped. */
   onPause: () => void = () => {};
-  /** Whether a finger has been seen (the controls show on touch devices, or after the first touch). */
-  enabled: boolean;
+  /** Mobile mode is on (set by the game from the player's setting). */
+  enabled = false;
 
   constructor() {
-    this.enabled = isTouchDevice();
     if (!document.getElementById('touch-style')) {
       const st = document.createElement('style');
       st.id = 'touch-style';
@@ -98,23 +113,13 @@ export class TouchControls {
     rot.id = 'rotate';
     rot.innerHTML = '<div class="phone"></div><div>Turn your phone sideways to play</div>';
     document.body.append(rot);
-    if (this.enabled) document.documentElement.classList.add('touch');
-    window.addEventListener(
-      'touchstart',
-      () => {
-        if (this.enabled) return;
-        this.enabled = true;
-        document.documentElement.classList.add('touch');
-      },
-      { passive: true, capture: true },
-    );
 
     this.root = document.createElement('div');
     this.root.id = 'touch';
     this.root.hidden = true;
     this.pad = document.createElement('div');
     this.pad.className = 't-pad';
-    this.pad.innerHTML = '<span class="t-label">AIM</span>';
+    this.pad.innerHTML = '<span class="t-label">AIM</span><span class="t-hint">DRAG</span>';
     this.thumb = document.createElement('div');
     this.thumb.className = 't-thumb';
     this.pad.append(this.thumb);
@@ -138,11 +143,46 @@ export class TouchControls {
       this.root.append(b);
       return b;
     };
-    btn('t-hit', 'HIT', () => this.presses.push(0));
-    this.styleBtns = [btn('t-style s2', 'STYLE 2', () => this.presses.push(1)), btn('t-style s3', 'STYLE 3', () => this.presses.push(2))];
+    this.hit = btn('t-hit', 'HIT', () => this.presses.push(0));
+    this.styleBtns = [btn('t-style', '', () => this.presses.push(1)), btn('t-style', '', () => this.presses.push(2))];
     this.pauseBtn = btn('t-pause', 'II', () => this.onPause());
     this.bindPad();
     document.body.append(this.root);
+  }
+
+  /** Mobile mode on or off: the controls, and the "turn your phone sideways" screen in portrait. */
+  setMode(on: boolean): void {
+    this.enabled = on;
+    document.documentElement.classList.toggle('mobile-mode', on);
+    if (!on) this.show(false);
+  }
+
+  /** Place the controls in the side columns. */
+  layout(l: TouchLayout): void {
+    const pos = (el: HTMLElement, x: number, y: number, w: number, h: number) => {
+      el.style.left = `${Math.round(x)}px`;
+      el.style.top = `${Math.round(y)}px`;
+      el.style.width = `${Math.round(w)}px`;
+      el.style.height = `${Math.round(h)}px`;
+    };
+    const gap = 10;
+    const inner = l.side - gap * 2;
+    const aimX = l.leftHanded ? l.width - l.side + gap : gap;
+    const hitX = l.leftHanded ? gap : l.width - l.side + gap;
+    const room = l.height - l.top - gap * 2;
+    // Aim column: the pad fills what's left under the team panel.
+    const padS = Math.max(80, Math.min(inner, room));
+    pos(this.pad, aimX + (inner - padS) / 2, l.height - gap - padS, padS, padS);
+    // HIT column: the style buttons side by side, HIT under them.
+    const styleH = Math.max(38, Math.min(50, room * 0.24));
+    const hitS = Math.max(70, Math.min(inner, room - styleH - gap));
+    const hitY = l.height - gap - hitS;
+    pos(this.hit, hitX + (inner - hitS) / 2, hitY, hitS, hitS);
+    const sw = (hitS - gap) / 2;
+    pos(this.styleBtns[0], hitX + (inner - hitS) / 2, hitY - gap - styleH, sw, styleH);
+    pos(this.styleBtns[1], hitX + (inner - hitS) / 2 + sw + gap, hitY - gap - styleH, sw, styleH);
+    // Pause: a small button in the game area's top corner on the aim side.
+    pos(this.pauseBtn, l.leftHanded ? l.width - l.side - 8 - 44 : l.side + 8, 8, 44, 34);
   }
 
   private bindPad(): void {
@@ -188,28 +228,27 @@ export class TouchControls {
     p.addEventListener('pointercancel', end);
   }
 
-  /** Show or hide the controls; `ends` keeps only HIT (and pause) for the end screens. */
+  /** Show or hide the controls; `ends` keeps only HIT and MENU for the end screens. */
   show(on: boolean, ends = false): void {
     const want = on && this.enabled;
     if (this.root.hidden === want) this.root.hidden = !want;
     this.root.classList.toggle('ends', ends);
     const label = ends ? 'MENU' : 'II';
     if (this.pauseBtn.textContent !== label) this.pauseBtn.textContent = label;
-    if (!want) {
-      this.presses = [];
-      this.dx = this.dy = 0;
-    }
+    this.pauseBtn.style.width = ends ? '64px' : '44px';
+    if (!want) this.clear();
   }
 
   get visible(): boolean {
     return !this.root.hidden;
   }
 
-  /** Name the style buttons after the player's hit styles (blank hides one). */
+  /** Name the style buttons after the player's other hit styles (blank hides one). */
   setStyleNames(a: string, b: string): void {
     [a, b].forEach((name, i) => {
       const el = this.styleBtns[i];
-      if (el.textContent !== name) el.textContent = name;
+      const text = name.toUpperCase();
+      if (el.textContent !== text) el.textContent = text;
       el.style.visibility = name ? '' : 'hidden';
     });
   }
@@ -250,7 +289,6 @@ export class TouchControls {
     this.frameInput = inp;
     return inp;
   }
-  private frameInput: TeamInput | null = null;
 
   /** Call once per frame after reading input. */
   endFrame(): void {
