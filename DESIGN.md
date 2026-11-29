@@ -1364,3 +1364,21 @@ still (74 px headings with 4x pixel titles and 5x icons, rows 30% bigger than
 the base sizes, 3x labels on action rows, 4x play buttons) and sit closer
 together (at most 12 px apart), using nearly the full height of the screen.
 The "M sound · F full screen" note left the key legend to make room.
+
+## Version 2.18
+
+**Three groups.** House rules moved into Match (Mode, CPU level, Players,
+Table & cups, Speed, More rules); Match's summary now ends with the speed.
+The home screen has three groups: Match, Play, More. Their headings are
+taller still (96 px, 5x titles, 6x icons, a 2x summary line) and only 10 px
+apart, and the open group's rows grow to fill whatever height is left (up to
+1.6x their base size), so the column always runs nearly top to bottom. A
+saved "House rules open" comes back with Play open.
+
+**Pixel fonts everywhere.** The HTML screens (characters, the designer,
+players, table and cups, collection, profiles, leaderboard, online, settings,
+how to play, backups) use pixel fonts from Google Fonts: Silkscreen (blocky
+caps, like the game's own lettering) for buttons, tabs, labels, names and
+bold text, and Pixelify Sans for everything else. The canvas text (the HUD's
+notes and tags, player names) uses Pixelify Sans too. Until the fonts arrive,
+or where they can't be loaded, text falls back to monospace as before.

@@ -142,27 +142,30 @@ describe('pre-game menu', () => {
   it('the home screen is the Collection card and four drop-down groups, one open at a time (Play first)', () => {
     const m = new Menu();
     expect(m.open).toBe('gPlay');
-    expect(m.rows().map((r) => r.id)).toEqual(['collection', 'gMatch', 'gRules', 'gPlay', 'quick', 'draft', 'online', 'gMore']);
+    expect(m.rows().map((r) => r.id)).toEqual(['collection', 'gMatch', 'gPlay', 'quick', 'draft', 'online', 'gMore']);
     // Up/down walk the rows and wrap.
     m.focus('collection');
     const seen: string[] = [];
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 8; i++) {
       seen.push(m.current);
       m.move(1, 0);
     }
-    expect(seen).toEqual(['collection', 'gMatch', 'gRules', 'gPlay', 'quick', 'draft', 'online', 'gMore', 'collection']);
+    expect(seen).toEqual(['collection', 'gMatch', 'gPlay', 'quick', 'draft', 'online', 'gMore', 'collection']);
     // A heading opens its group (closing the others); activating the open one closes it.
     m.focus('gMore');
     expect(m.activate()).toBeNull();
     expect(m.open).toBe('gMore');
-    expect(m.rows().map((r) => r.id)).toEqual(['collection', 'gMatch', 'gRules', 'gPlay', 'gMore', 'characters', 'account', 'leaderboard', 'help', 'settings', 'mobile']);
+    expect(m.rows().map((r) => r.id)).toEqual(['collection', 'gMatch', 'gPlay', 'gMore', 'characters', 'account', 'leaderboard', 'help', 'settings', 'mobile']);
     expect(m.current).toBe('gMore');
     m.activate();
     expect(m.open).toBeNull();
     // Right opens a heading's group, left closes it.
-    m.focus('gRules');
+    m.focus('gMatch');
     m.move(0, 1);
-    expect(m.open).toBe('gRules');
+    expect(m.open).toBe('gMatch');
+    // House rules live in Match now.
+    expect(m.rows().map((r) => r.id)).toContain('speed');
+    expect(m.rows().map((r) => r.id)).toContain('rules');
     m.move(0, -1);
     expect(m.open).toBeNull();
     // Rows still run their actions; focusing a hidden row opens its group.
@@ -170,7 +173,7 @@ describe('pre-game menu', () => {
     expect(acts).toEqual(['characters', 'account', 'leaderboard', 'help', 'settings']);
     expect(m.open).toBe('gMore');
     // Closed groups show a summary.
-    expect(m.rows().find((r) => r.id === 'gMatch')!.value).toBe('2v2 head-to-head');
+    expect(m.rows().find((r) => r.id === 'gMatch')!.value).toBe('2v2 head-to-head · Normal speed');
     // The open group is saved with the settings.
     const saved = m.snapshot();
     const n = new Menu();

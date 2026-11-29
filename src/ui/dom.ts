@@ -65,12 +65,33 @@ export function nameTag(name: string, master: boolean, color: string | null = nu
   return el;
 }
 
+/** The pixel fonts the menus use (the game's own lettering is drawn; these cover HTML text). */
+export const PIXEL_BODY = "'Pixelify Sans', ui-monospace, Menlo, Consolas, monospace";
+export const PIXEL_CAPS = "'Silkscreen', 'Pixelify Sans', ui-monospace, monospace";
+
+/** Load the pixel fonts once (the page falls back to monospace until they arrive, or if they can't). */
+export function loadPixelFonts(): void {
+  if (document.getElementById('pong-pixel-fonts')) return;
+  const pre = h('link', { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' });
+  const link = h('link', { id: 'pong-pixel-fonts', rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&family=Silkscreen:wght@400;700&display=swap' });
+  // Canvas text doesn't ask for fonts by itself: load them for it once the stylesheet is in.
+  link.addEventListener('load', () => {
+    try {
+      for (const f of ["15px 'Pixelify Sans'", "600 15px 'Pixelify Sans'", "bold 20px 'Pixelify Sans'", "13px 'Silkscreen'"]) void document.fonts?.load(f);
+    } catch {
+      /* no font loading API: the CSS still applies to the menus */
+    }
+  });
+  document.head.append(pre, link);
+}
+
 export function injectStyles(theme: Theme): void {
   if (document.getElementById('pong-ui-style')) return;
+  loadPixelFonts();
   const c = theme.colors;
   const css = `
   #ui { position: fixed; inset: 0; overflow: auto; background: ${c.overlay}; color: ${c.text};
-    font: 14px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; z-index: 5;
+    font: 15px/1.45 ${PIXEL_BODY}; z-index: 5; -webkit-font-smoothing: none;
     padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 24px max(16px, env(safe-area-inset-left, 0px));
     box-sizing: border-box; }
   #ui[hidden] { display: none !important; }
@@ -346,6 +367,21 @@ export function injectStyles(theme: Theme): void {
   #ui .spot.on, #ui .pickcard.on, #ui .slot.on, #ui .style-opt.on, #ui .spot.on:hover, #ui .pickcard.on:hover, #ui .slot.on:hover { box-shadow: inset 0 0 0 3px ${c.gold}; }
   #ui .slot.cpu.on, #ui .slot.cpu.on:hover { box-shadow: inset 0 0 0 3px ${c.teamB}; }
   ${NAME_STYLE_CSS(c.gold)}
+    /* Pixel lettering everywhere: blocky caps for buttons, labels, tabs and names; a readable pixel face for the rest. */
+  #ui button, #ui select, #ui h2, #ui .pickname, #ui .spot-role, #ui .spot-name, #ui .team-head, #ui .part-label, #ui .badge, #ui .role-badge,
+  #ui .vs-badge, #ui .vs-mark, #ui .board-row.head, #ui .stat-tile b, #ui .thumb span, #ui label.check, #ui .name, #ui .statline > span:first-child,
+  #ui .tabs button, #ui .chips button, #ui b { font-family: ${PIXEL_CAPS}; letter-spacing: 0.02em; }
+  #ui button, #ui select { font-size: 13px; font-weight: 400; }
+  #ui button.primary, #ui button.on, #ui .tabs button.on { font-weight: 700; }
+  #ui button.small { font-size: 11px; }
+  #ui button.big { font-size: 16px; }
+  #ui .big-tabs button { font-size: 14px; }
+  #ui .card-actions > button { font-size: 11px; }
+  #ui .pickcard .pickname, #ui .pickcard .name { font-size: 12px; font-weight: 400; }
+  #ui .spot .spot-name { font-weight: 400; }
+  #ui .statline { font-size: 11px; }
+  #ui input[type=text], #ui textarea { font-family: ${PIXEL_BODY}; }
+  #ui .dim { letter-spacing: 0.01em; }
   `;
   document.head.append(h('style', { id: 'pong-ui-style' }, css));
 }

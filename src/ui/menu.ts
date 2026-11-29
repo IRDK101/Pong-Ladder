@@ -126,7 +126,7 @@ const cpu = (d: GameConfig['players']['cpu']) => (cfg: GameConfig) => {
 export type OptionId = 'players' | 'cpu' | 'view' | 'table' | 'setting' | 'spot' | 'formation' | 'match' | 'speed' | 'ski';
 /** Home-screen rows. Spot, Cups, Match, View and Ski collision are set on the Table and House rules screens. */
 /** The four home-screen groups (each a drop-down heading). */
-export type GroupId = 'gMatch' | 'gRules' | 'gPlay' | 'gMore';
+export type GroupId = 'gMatch' | 'gPlay' | 'gMore';
 export type RowId = GroupId | 'players' | 'cpu' | 'table' | 'speed' | 'rules' | 'mobile' | 'playingAs' | 'collection' | 'quick' | 'draft' | 'online' | 'characters' | 'account' | 'leaderboard' | 'help' | 'settings';
 /** Rows that open a drop-down list of their values. */
 export type DropId = 'players' | 'cpu';
@@ -199,8 +199,7 @@ export type MenuKind = 'wide' | 'portrait' | 'short';
 const kindOf = (k: MenuKind | boolean | undefined): MenuKind => (k === true ? 'portrait' : k === false || k === undefined ? 'wide' : k);
 
 const GROUPS: { id: GroupId; title: string; ids: RowId[] }[] = [
-  { id: 'gMatch', title: 'MATCH', ids: ['players', 'cpu', 'playingAs', 'table'] },
-  { id: 'gRules', title: 'HOUSE RULES', ids: ['speed', 'rules'] },
+  { id: 'gMatch', title: 'MATCH', ids: ['players', 'cpu', 'playingAs', 'table', 'speed', 'rules'] },
   { id: 'gPlay', title: 'PLAY', ids: ['quick', 'draft', 'online'] },
   { id: 'gMore', title: 'MORE', ids: ['characters', 'account', 'leaderboard', 'help', 'settings', 'mobile'] },
 ];
@@ -220,13 +219,17 @@ function layoutFor(kind: MenuKind, open: GroupId | null): Partial<Record<RowId, 
   // left shared out evenly between the groups.
   const col = kind === 'portrait' ? { x: PX, w: PW, top: 400, bottom: 975 } : kind === 'short' ? { x: 584, w: 512, top: 8, bottom: 430 } : { x: 584, w: 512, top: 14, bottom: 648 };
   out.collection = kind === 'portrait' ? { x: PX + 40, y: 300, w: PW - 80, h: 74 } : kind === 'short' ? { x: LX, y: 340, w: LW, h: 30 } : { x: 53, y: 408, w: 474, h: 82 };
-  const HH = kind === 'short' ? 50 : kind === 'portrait' ? 60 : 74;
-  const grow = kind === 'short' ? 1.05 : 1.3;
-  const rowH = (id: RowId) => Math.round((ROW_H[id] ?? 30) * grow) + (kind === 'short' && (ROW_H[id] ?? 30) < 32 ? 2 : 0);
+  const HH = kind === 'short' ? 58 : kind === 'portrait' ? 76 : 96;
+  const gap = kind === 'short' ? 8 : 10;
+  // The open group's rows grow to fill whatever height is left (within limits).
+  const g0 = GROUPS.find((g) => g.id === open);
+  const base = g0 ? g0.ids.reduce((a, id) => a + (ROW_H[id] ?? 30), 0) : 1;
+  const fixed = GROUPS.length * HH + (GROUPS.length - 1) * gap + (g0 ? 12 + g0.ids.length * 6 : 0);
+  const grow = Math.max(1, Math.min(kind === 'short' ? 1.25 : 1.6, (col.bottom - col.top - fixed) / base));
+  const rowH = (id: RowId) => Math.floor((ROW_H[id] ?? 30) * grow);
   const heights = GROUPS.map((g) => HH + (g.id === open ? 6 + g.ids.reduce((a, id) => a + rowH(id) + 6, 0) + 6 : 0));
   const total = heights.reduce((a, b) => a + b, 0);
   const room = col.bottom - col.top - total;
-  const gap = Math.max(6, Math.min(kind === 'short' ? 10 : 12, room / (GROUPS.length - 1)));
   let y = col.top + Math.max(0, (room - gap * (GROUPS.length - 1)) / 2);
   GROUPS.forEach((g, gi) => {
     out[g.id] = { x: col.x, y, w: col.w, h: HH };
@@ -245,7 +248,6 @@ function layoutFor(kind: MenuKind, open: GroupId | null): Partial<Record<RowId, 
 /** Each group's color and its little pixel icon (8×8: '#' is drawn). */
 const GROUP_LOOK: Record<GroupId, { ink: keyof typeof INK; color: string; icon: string[] }> = {
   gMatch: { ink: 'teal', color: '#4fd6c4', icon: ['........', '.######.', '.#....#.', '.#....#.', '..#..#..', '..#..#..', '...##...', '..####..'] },
-  gRules: { ink: 'coral', color: '#ff8a6b', icon: ['.######.', '.#....#.', '.#.##.#.', '.#....#.', '.#.##.#.', '.#....#.', '.######.', '........'] },
   gPlay: { ink: 'gold', color: '#ffd166', icon: ['.#......', '.##.....', '.###....', '.####...', '.####...', '.###....', '.##.....', '.#......'] },
   gMore: { ink: 'cream', color: '#c9b8ff', icon: ['...#....', '...#....', '.#.#.#..', '..###...', '#######.', '..###...', '.#.#.#..', '...#....'] },
 };
@@ -412,9 +414,8 @@ export class Menu {
   groupSummary(id: GroupId): string {
     if (id === 'gMatch') {
       const mode = this.optionValue('players');
-      return this.modeNow() === 'versus' ? mode : `${mode} · ${this.optionValue('cpu')}`;
+      return `${this.modeNow() === 'versus' ? mode : `${mode} · ${this.optionValue('cpu')}`} · ${this.optionValue('speed')} speed`;
     }
-    if (id === 'gRules') return `${this.optionValue('speed')} speed · ${this.optionValue('formation')}`;
     if (id === 'gPlay') return 'Quick · Draft · Online';
     return 'Characters · Profile · Settings';
   }
@@ -1242,7 +1243,7 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
       // A group heading: its icon in a dark badge, its name big, a chevron, and (closed) a summary line under the name.
       const look = GROUP_LOOK[row.id as GroupId];
       const ink = on ? INK.dark : INK[look.ink];
-      const u = short ? 3 : 5;
+      const u = short ? 4 : 6;
       const bs = 8 * u + 8;
       const bx = r.x + 18;
       const by = Math.round(mid - bs / 2);
@@ -1253,12 +1254,12 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
       ctx.fillStyle = on ? '#2a1c08' : look.color;
       look.icon.forEach((line, iy) => [...line].forEach((ch, ix) => ch === '#' && ctx.fillRect(bx + 4 + ix * u, by + 4 + iy * u, u, u)));
       const tx = bx + bs + 14;
-      const scale = short ? 3 : 4;
+      const scale = short ? 4 : 5;
       const summary = !row.open && row.value;
-      drawPixelType(ctx, row.label, tx, summary ? mid - (short ? 7 : 10) : mid + 1, scale, ink);
-      if (summary) pxText(ctx, row.value!, tx + 2, mid + (short ? 13 : 19), 1, on ? INK.dark : INK.dim, 'left', r.w - (tx - r.x) - 60);
+      drawPixelType(ctx, row.label, tx, summary ? mid - (short ? 9 : 12) : mid + 1, scale, ink);
+      if (summary) pxText(ctx, row.value!, tx + 2, mid + (short ? 17 : 24), short ? 1 : 2, on ? INK.dark : INK.dim, 'left', r.w - (tx - r.x) - 60);
       // The chevron on the right, in the group's color.
-      pxText(ctx, row.open ? '▼' : '▶', r.x + r.w - 22, mid + 1, short ? 2 : 3, ink, 'right');
+      pxText(ctx, row.open ? '▼' : '▶', r.x + r.w - 24, mid + 1, short ? 3 : 4, ink, 'right');
       return;
     }
     const label = on ? INK.dark : INK.dim;
@@ -1779,7 +1780,7 @@ export const HELP: [string, string][] = [
   ['Table', 'Table & cups opens a screen with four tabs: the table design, the cups (clear, red or blue party cup, wine glass), the drink, and where in the basement the table stands. Cups and drink only change how your screen looks.'],
   ['Moon', 'Table & cups → Setting → Moon takes the table to the lunar surface: everyone plays in a spacesuit, and the ball has the moon\u2019s gravity (a sixth of Earth\u2019s), so it floats higher and slower on the same arcs. Settings are where the table is set up (Zetement, the basement, or the Moon), each with its own spots. Works online too: pick it as the Setting when you challenge someone.'],
   ['Mobile', 'Mobile mode (the switch at the bottom of the home screen, or Settings) gives touch controls: drag the AIM pad to move the marker, tap HIT as the rings meet, and keep dragging as you hit for spin. It offers the modes one person can play on one device: 1v1 vs CPU and 2v2 with a CPU partner, plus Draft and Online matches. Auto turns it on for phones and tablets; Settings can put the aim pad on the right for left-handed play.'],
-  ['Rules', 'Mode and CPU level (Noob to Master) open lists of every choice. More rules holds the cup formation, single game or best of 3, the view and ski collision.'],
+  ['Rules', 'Mode and CPU level (Noob to Master) open lists of every choice. Match holds the speed bar and More rules (the cup formation, single game or best of 3, the view and ski collision).'],
   ['Scores', 'The corner panels show each team\u2019s rack from above: a solid cup is full, a ring filled halfway is down to half, a faint dotted outline is gone.'],
   ['Unlocks', 'Character XP adds up to your player level. Each level gives a loot box (Collection) with a new table or character. On a shared keyboard, Players sets your team, which earns the XP.'],
   ['Players', 'The Players row picks your characters, and against the CPU also who the CPU plays as (any character, even locked ones). Spots left on Random get a new character each match.'],
