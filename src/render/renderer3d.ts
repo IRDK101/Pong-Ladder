@@ -16,6 +16,8 @@ import type { Cup, PlayerId, TeamId } from '../core/types';
 import type { Game } from '../game/game';
 import type { Theme } from '../theme';
 import { project, teamCamera, type Camera } from './camera';
+import { suitSprite } from '../core/spacesuit';
+import { drawMoon } from './moon3d';
 import { drawBasement, drawTableAt } from './basement3d';
 import { disc, IDENTITY, line, ring } from './prims';
 import { SPIN_LABELS } from '../game/shot';
@@ -195,6 +197,14 @@ function scale2x(s: Sprite): Sprite {
   return { w, h: s.h * 2, pixels: out };
 }
 
+/** A sprite at the 32×48 size (hand-drawn 16×24 ones doubled once), cached. */
+const doubled = new WeakMap<Sprite, Sprite>();
+function to32(s: Sprite): Sprite {
+  if (s.w >= 32) return s;
+  let t = doubled.get(s);
+  if (!t) doubled.set(s, (t = scale2x(s)));
+  return t;
+}
 const smoothed = new WeakMap<Sprite, Sprite>();
 /** People are drawn from a 64-pixel-wide Scale2x copy of their sprite, so big close-up figures stay clean. */
 function smooth(s: Sprite): Sprite {
@@ -350,7 +360,8 @@ function drawScene(b: CanvasRenderingContext2D, h: CanvasRenderingContext2D, f: 
   const R = theme.room;
   const { length: L, width: W } = cfg.table;
   const floorZ = -cfg.physics.tableHeight;
-  drawBasement(b, theme, cfg, cam, cfg.venue);
+  if (cfg.moon) drawMoon(b, theme, cfg, cam);
+  else drawBasement(b, theme, cfg, cam, cfg.venue);
   updateStances(game);
 
   // --- People standing behind the far end of the table go first, so the table hides their legs.
@@ -430,7 +441,9 @@ function drawScene(b: CanvasRenderingContext2D, h: CanvasRenderingContext2D, f: 
 
 function drawPerson(b: CanvasRenderingContext2D, theme: Theme, game: Game, cam: Camera, p: PlayerId, feet: Vec3, fromBehind: boolean, active: boolean, fade = false): void {
   const who = game.participant(p);
-  const raw = (fromBehind ? who.spriteBack : null) ?? who.sprite;
+  let raw = (fromBehind ? who.spriteBack : null) ?? who.sprite;
+  // On the moon everyone wears a spacesuit (built from their own sprite, so their face shows in the visor).
+  if (game.cfg.moon && raw) raw = suitSprite(to32(raw), fromBehind, p.team === 'A' ? theme.colors.teamA : theme.colors.teamB);
   const base = project(cam, feet);
   const head = project(cam, { ...feet, z: feet.z + PERSON_HEIGHT });
   if (!base || !head) return;

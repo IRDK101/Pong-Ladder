@@ -11,6 +11,21 @@ export type PenaltyCupSelection = 'choose' | 'auto';
 export type Venue = 'saints' | 'spirits' | 'chain';
 /** Who plays a spot: the first human (WASD + Space), the second (arrows + Enter) or the CPU. */
 export type Controller = 'p1' | 'p2' | 'cpu';
+
+/** The moon's surface gravity (m/s^2), about a sixth of Earth's. */
+export const MOON_GRAVITY = 1.62;
+/**
+ * Put a config on the moon: lunar gravity, so the ball floats higher and
+ * slower on the same arcs. The serve toss is slowed to match, so it still
+ * rises to the same height instead of six times higher.
+ */
+export function applyMoon(cfg: GameConfig, on = true): void {
+  const earth = defaultConfig.physics.gravity;
+  const g = on ? MOON_GRAVITY : earth;
+  cfg.moon = on;
+  cfg.physics.gravity = g;
+  cfg.hitting.tossSpeed = defaultConfig.hitting.tossSpeed * Math.sqrt(g / earth);
+}
 export type SpotKey = 'A-left' | 'A-right' | 'B-left' | 'B-right';
 /** A custom line-up's starting point: you and a CPU partner against a CPU and a second human. */
 export const DEFAULT_CONTROL: Record<SpotKey, Controller> = { 'A-left': 'p1', 'A-right': 'cpu', 'B-left': 'cpu', 'B-right': 'p2' };
@@ -86,6 +101,8 @@ export interface GameConfig {
   venue: Venue;
   /** The design of the table being played on (the other tables keep their own). */
   design: TableDesign;
+  /** Moon mode: the table stands on the moon (lunar gravity, everyone in spacesuits). */
+  moon?: boolean;
   /** Camera: behind Team A, or split screen (each team's own view). */
   view: 'behindA' | 'split';
   /** Behind-the-shoulders camera placement (meters, relative to the table). */

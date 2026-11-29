@@ -1,6 +1,6 @@
 // App shell: menu → (draft) → match (one or more games) → win screen. Owns the DOM.
 
-import { allCpu, anyCpu, controllerOf, makeConfig, teamSpots, type Controller, type GameConfig, type TableDesign } from './config';
+import { allCpu, anyCpu, applyMoon, controllerOf, makeConfig, teamSpots, type Controller, type GameConfig, type TableDesign } from './config';
 import { tableArt } from './render/basement3d';
 import { gameStats, sumStats, type GameStats } from './game/stats';
 import { composeBase, composeSprite, PART_OPTIONS, randomParts } from './core/sprite';
@@ -331,7 +331,14 @@ function onlineConfig(s: OnlineStart['settings'], role: 'host' | 'guest'): GameC
   cfg.matchFormat = 'single';
   cfg.view = 'behindA';
   cfg.design = s.design as GameConfig['design'];
-  cfg.venue = s.venue as GameConfig['venue'];
+  // "moon" is the moon; anything else is a spot in the basement.
+  if (s.venue === 'moon') {
+    cfg.venue = 'saints';
+    applyMoon(cfg);
+  } else {
+    cfg.venue = s.venue as GameConfig['venue'];
+    applyMoon(cfg, false);
+  }
   cfg.formation = s.formation;
   cfg.physics.timeScale = s.speed;
   cfg.hitting.windowScale = speedStepOf(s.speed).window;
@@ -548,7 +555,7 @@ const onlineScreen = new OnlineScreen(overlay, {
   },
   settings: () => {
     const cfg = menu.config(baseCfg);
-    return { design: cfg.design, venue: cfg.venue, formation: cfg.formation, speed: cfg.physics.timeScale, ski: cfg.skiCollision };
+    return { design: cfg.design, venue: cfg.moon ? 'moon' : cfg.venue, formation: cfg.formation, speed: cfg.physics.timeScale, ski: cfg.skiCollision };
   },
   blocked: () => {
     if (account.canProgress) return null;
@@ -807,6 +814,7 @@ function drawBackdrop(dt: number): void {
   const pick = menu.config(baseCfg);
   d.game.cfg.venue = pick.venue;
   d.game.cfg.design = pick.design;
+  if (!!d.game.cfg.moon !== !!pick.moon) applyMoon(d.game.cfg, !!pick.moon);
   d.game.update(dt, { A: d.a.input(d.game), B: d.b.input(d.game) });
   renderGame3D(ctx, theme, view, d.game, 'behindA', false);
 }

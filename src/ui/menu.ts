@@ -1,6 +1,6 @@
 // Pre-game menu model (pure) and its canvas drawing.
 
-import { customSide, DEFAULT_CONTROL, PARTNER_CONTROL, makeConfig, type GameConfig, type Controller, type SpotKey } from '../config';
+import { applyMoon, customSide, DEFAULT_CONTROL, PARTNER_CONTROL, makeConfig, type GameConfig, type Controller, type SpotKey } from '../config';
 import type { Theme } from '../theme';
 import type { View } from '../render/renderer';
 import type { Sprite } from '../core/character';
@@ -103,6 +103,8 @@ const partner = (cfg: GameConfig) => {
   players('custom')(cfg);
   cfg.players.partner = true;
 };
+/** The Spot choice that takes the table to the moon. */
+export const MOON_SPOT = 'On the moon';
 /** Modes one person can play on one device (mobile mode offers only these). */
 export const SOLO_MODES = ['1v1 vs CPU', '2v2 with a CPU partner'];
 const cpu = (d: GameConfig['players']['cpu']) => (cfg: GameConfig) => {
@@ -132,7 +134,7 @@ const CHOICES: (Choice & { id: OptionId })[] = [
   { id: 'cpu', label: 'CPU level', values: DIFFICULTIES.map((d) => ({ label: DIFFICULTY_LABELS[d], apply: cpu(d) })), start: 2 },
   { id: 'view', label: 'View', values: [{ label: 'Behind Team A', apply: set('view', 'behindA') }, { label: 'Split screen', apply: set('view', 'split') }] },
   { id: 'table', label: 'Table', values: DESIGN_ORDER.map((d) => ({ label: DESIGNS[d].name, apply: set('design', d) })) },
-  { id: 'spot', label: 'Spot', values: VENUE_ORDER.map((v) => ({ label: VENUES[v].spot, apply: set('venue', v) })) },
+  { id: 'spot', label: 'Spot', values: [...VENUE_ORDER.map((v) => ({ label: VENUES[v].spot, apply: set('venue', v) })), { label: MOON_SPOT, apply: (cfg: GameConfig) => ((cfg.venue = 'saints'), applyMoon(cfg)) }] },
   { id: 'formation', label: 'Cups', values: [{ label: 'Tree · 11', apply: set('formation', 'tree') }, { label: 'Shrub · 7', apply: set('formation', 'shrub') }] },
   { id: 'match', label: 'Match', values: [{ label: 'Single game', apply: set('matchFormat', 'single') }, { label: 'Best of 3', apply: set('matchFormat', 'bestOf3') }] },
   { id: 'speed', label: 'Speed', values: SPEED_STEPS.map((l) => ({ label: l.label, apply: speed(l.timeScale, l.window) })), start: SPEED_MID },
@@ -1617,6 +1619,7 @@ export const HELP: [string, string][] = [
   ['Modes', '2v2 head-to-head (split screen gives each team its own camera), or 2v2 same team vs the CPU (WASD = left teammate, arrows = right). 1v1: one player a side makes every hit and serves from alternating halves. Custom line-up: in Players, set each spot to P1 (WASD), P2 (arrows) or the CPU, in any mix (a CPU partner, three CPUs, or CPUs only to watch). 2v2 with a CPU partner: you and a CPU teammate against two CPUs.'],
   ['Settings', 'Sound volume (M mutes at any time), how fast the aim marker moves, full screen (F), and Back up / restore. Also on the pause card.'],
   ['Table', 'Table & cups opens a screen with four tabs: the table design, the cups (clear, red or blue party cup, wine glass), the drink, and where in the basement the table stands. Cups and drink only change how your screen looks.'],
+  ['Moon', 'Table & cups → Spot → On the moon takes the table to the lunar surface: everyone plays in a spacesuit, and the ball has the moon\u2019s gravity (a sixth of Earth\u2019s), so it floats higher and slower on the same arcs. Works online too: pick it as the Spot when you challenge someone.'],
   ['Mobile', 'Mobile mode (the switch at the bottom of the home screen, or Settings) gives touch controls: drag the AIM pad to move the marker, tap HIT as the rings meet, and keep dragging as you hit for spin. It offers the modes one person can play on one device: 1v1 vs CPU and 2v2 with a CPU partner, plus Draft and Online matches. Auto turns it on for phones and tablets; Settings can put the aim pad on the right for left-handed play.'],
   ['Rules', 'Mode and CPU level (Noob to Master) open lists of every choice. More rules holds the cup formation, single game or best of 3, the view and ski collision.'],
   ['Scores', 'The corner panels show each team\u2019s rack from above: a solid cup is full, a ring filled halfway is down to half, a faint dotted outline is gone.'],

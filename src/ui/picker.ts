@@ -151,7 +151,14 @@ export class TablePicker {
       const grid = h(
         'div',
         { class: 'pickgrid spots' },
-        ...sp.labels().map((label, k) => h('button', { class: `pickcard spot-card${k === sp.index() ? ' on' : ''}`, onclick: () => (sp.set(k), this.show(this.current, true)) }, h('span', { class: 'pickname' }, label))),
+        ...sp.labels().map((label, k) =>
+          h(
+            'button',
+            { class: `pickcard spot-card${k === sp.index() ? ' on' : ''}`, onclick: () => (sp.set(k), this.show(this.current, true)) },
+            h('span', { class: 'pickname' }, label),
+            label === 'On the moon' ? h('span', { class: 'dim', style: 'font-size:11px' }, 'Low gravity · spacesuits') : h('span', { class: 'dim', style: 'font-size:11px' }, 'In the basement'),
+          ),
+        ),
       );
       gridKeys(grid);
       return grid;

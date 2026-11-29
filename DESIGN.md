@@ -1278,3 +1278,38 @@ walk.
 "Countered backspin" (opposite spin), "More topspin" (the same), "Sidespin on
 topspin" (another) or "Backspin ball" (none added), instead of "Backspin +
 Topspin".
+
+## Version 2.14 — Moon mode
+
+**Where.** Table & cups → Spot → "On the moon" (also a Spot choice in an
+online challenge's terms, sent as venue "moon"). The table, cups and drink
+picks stay; the table plays as the Saints table's geometry.
+
+**Gravity.** `applyMoon(cfg)` sets the ball's gravity to the moon's 1.62 m/s²
+(a sixth of Earth's). Every shot is still solved to land where it's aimed at
+the style's height, so the ball floats higher-feeling and about 2.5x slower
+on the same arcs; timing windows follow the ball as always. The serve toss is
+slowed by sqrt(1.62 / 9.81) so it rises to the same height instead of six
+times higher. `applyMoon(cfg, false)` puts everything back.
+
+**The map** (render/moon3d.ts). A black sky with ~1400 stars and a dense
+Milky Way band, the Earth as pixel art (oceans, continents, ice caps, clouds,
+a night side and a blue rim) over Team B's end, and the sun low behind Team A
+with hard rays. The ground curves away like a small world (an exaggerated
+drop of distance²/70 m), so the horizon and sky show above the table with
+the normal camera; two ranges of sunlit and shadowed mountains peek over it.
+On the regolith: soft darker and lighter patches, about 90 craters (raised
+lit rims, shadowed bowls, lit far walls), fine grit, boulders, rover tracks
+and footprints. Round the table: a gold-foil lunar lander with a ladder and
+dish, a flag with the house letters, a moon buggy, a habitat dome with a lit
+airlock, two floodlight masts with glowing lamps, a red cooler and oxygen
+tanks, plus a floodlight pool and the table's shadow. The scenery is static,
+so each view is painted once and cached.
+
+**Spacesuits** (core/spacesuit.ts). On the moon every character is drawn in
+the same chunky white suit built from their own 32×48 sprite: a round helmet
+with a gold-rimmed visor showing their face through blue-tinted glass (with a
+reflection), an antenna, a chest control box with lights, team-colored
+shoulder, name-tag and knee stripes, puffy arms with gray gloves, a belt,
+moon boots, and the paddle still in hand. From behind: the back of the helmet
+and a life-support pack with vents and two tanks.
