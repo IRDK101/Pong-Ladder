@@ -14,7 +14,7 @@ import { pickCup3D, renderGame3D, setSceneInset } from './render/renderer3d';
 import { isTyping, Keyboard } from './input/keyboard';
 import { isTouchDevice, TouchControls } from './input/touch';
 import { makeView } from './render/renderer';
-import { mobileLayout, renderHud, setTouchHud } from './render/hud';
+import { mobileLayout, renderHud, setHudLeftHanded, setTouchHud } from './render/hud';
 import { setCameraZoom } from './render/camera';
 import { RulesScreen } from './ui/rules';
 import { HELP, speedStepOf, Menu, drawEndScreen, drawHelp, drawMenu, menuLayout, rowRect, type MenuAction, type MenuExtras, type MenuKind } from './ui/menu';
@@ -820,6 +820,7 @@ function frame(dt: number): void {
     if (key !== touchLayoutKey) {
       touchLayoutKey = key;
       touch.layout({ ...ml, width: view.width, height: view.height, leftHanded: prefs.leftHanded });
+      setHudLeftHanded(prefs.leftHanded);
     }
   } else setSceneInset(0, 0);
   if (touch.visible && game && screen === 'playing') {

@@ -39,6 +39,36 @@ export interface TouchLayout {
   leftHanded: boolean;
 }
 
+type Rect = { x: number; y: number; w: number; h: number };
+
+/** Where each control sits (CSS px): shared with the HUD, which fills the space around them. */
+export function controlRects(l: TouchLayout): { pad: Rect; hit: Rect; style: [Rect, Rect]; pause: Rect } {
+  const gap = 10;
+  const inner = l.side - gap * 2;
+  const aimX = l.leftHanded ? l.width - l.side + gap : gap;
+  const hitX = l.leftHanded ? gap : l.width - l.side + gap;
+  const room = l.height - l.top - gap * 2;
+  // Aim column: the pad fills what's left under the team panel.
+  const padS = Math.max(80, Math.min(inner, room));
+  const pad = { x: aimX + (inner - padS) / 2, y: l.height - gap - padS, w: padS, h: padS };
+  // HIT column: the style buttons side by side, HIT under them.
+  const styleH = Math.max(38, Math.min(50, room * 0.24));
+  const hitS = Math.max(70, Math.min(inner, room - styleH - gap));
+  const hx = hitX + (inner - hitS) / 2;
+  const hitY = l.height - gap - hitS;
+  const sw = (hitS - gap) / 2;
+  return {
+    pad,
+    hit: { x: hx, y: hitY, w: hitS, h: hitS },
+    style: [
+      { x: hx, y: hitY - gap - styleH, w: sw, h: styleH },
+      { x: hx + sw + gap, y: hitY - gap - styleH, w: sw, h: styleH },
+    ],
+    // Pause: a small button in the game area's top corner on the aim side.
+    pause: { x: l.leftHanded ? l.width - l.side - 8 - 44 : l.side + 8, y: 8, w: 44, h: 34 },
+  };
+}
+
 const NOTCH = 'polygon(0 4px, 4px 4px, 4px 0, calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 4px calc(100% - 4px), 0 calc(100% - 4px))';
 const CSS = `
   #touch { position: fixed; inset: 0; pointer-events: none; z-index: 5; user-select: none; -webkit-user-select: none; touch-action: none; font-family: monospace; }
@@ -159,30 +189,18 @@ export class TouchControls {
 
   /** Place the controls in the side columns. */
   layout(l: TouchLayout): void {
-    const pos = (el: HTMLElement, x: number, y: number, w: number, h: number) => {
-      el.style.left = `${Math.round(x)}px`;
-      el.style.top = `${Math.round(y)}px`;
-      el.style.width = `${Math.round(w)}px`;
-      el.style.height = `${Math.round(h)}px`;
+    const pos = (el: HTMLElement, r: Rect) => {
+      el.style.left = `${Math.round(r.x)}px`;
+      el.style.top = `${Math.round(r.y)}px`;
+      el.style.width = `${Math.round(r.w)}px`;
+      el.style.height = `${Math.round(r.h)}px`;
     };
-    const gap = 10;
-    const inner = l.side - gap * 2;
-    const aimX = l.leftHanded ? l.width - l.side + gap : gap;
-    const hitX = l.leftHanded ? gap : l.width - l.side + gap;
-    const room = l.height - l.top - gap * 2;
-    // Aim column: the pad fills what's left under the team panel.
-    const padS = Math.max(80, Math.min(inner, room));
-    pos(this.pad, aimX + (inner - padS) / 2, l.height - gap - padS, padS, padS);
-    // HIT column: the style buttons side by side, HIT under them.
-    const styleH = Math.max(38, Math.min(50, room * 0.24));
-    const hitS = Math.max(70, Math.min(inner, room - styleH - gap));
-    const hitY = l.height - gap - hitS;
-    pos(this.hit, hitX + (inner - hitS) / 2, hitY, hitS, hitS);
-    const sw = (hitS - gap) / 2;
-    pos(this.styleBtns[0], hitX + (inner - hitS) / 2, hitY - gap - styleH, sw, styleH);
-    pos(this.styleBtns[1], hitX + (inner - hitS) / 2 + sw + gap, hitY - gap - styleH, sw, styleH);
-    // Pause: a small button in the game area's top corner on the aim side.
-    pos(this.pauseBtn, l.leftHanded ? l.width - l.side - 8 - 44 : l.side + 8, 8, 44, 34);
+    const r = controlRects(l);
+    pos(this.pad, r.pad);
+    pos(this.hit, r.hit);
+    pos(this.styleBtns[0], r.style[0]);
+    pos(this.styleBtns[1], r.style[1]);
+    pos(this.pauseBtn, r.pause);
   }
 
   private bindPad(): void {
@@ -247,7 +265,8 @@ export class TouchControls {
   setStyleNames(a: string, b: string): void {
     [a, b].forEach((name, i) => {
       const el = this.styleBtns[i];
-      const text = name.toUpperCase();
+      // "Flat fast hit" fits as "FLAT FAST": the buttons are all hits anyway.
+      const text = name.replace(/\s+hit$/i, '').toUpperCase();
       if (el.textContent !== text) el.textContent = text;
       el.style.visibility = name ? '' : 'hidden';
     });

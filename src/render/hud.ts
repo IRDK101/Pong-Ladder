@@ -1,10 +1,10 @@
 // HUD: cup states, server, whose turn, miss counter, referee messages, match score.
 
 import type { Theme } from '../theme';
-import { drawPixelType } from './pixelFont';
+import { drawPixelType, INK, pixelTypeWidth, pxText } from './pixelFont';
 import { pixelFrame } from './frame';
+import { controlRects } from '../input/touch';
 import { allCpu, controllerOf, teamSpots } from '../config';
-import { diagonalOf } from '../core/table';
 import type { Cup, TeamId } from '../core/types';
 import type { Game } from '../game/game';
 import type { View } from './renderer';
@@ -32,7 +32,7 @@ export function setTouchHud(on: boolean): void {
  */
 export function mobileLayout(v: { width: number; height: number }): { side: number; top: number } {
   const side = Math.round(Math.max(128, Math.min(230, v.width * 0.2, v.height * 0.62)));
-  const top = Math.round(Math.max(96, Math.min(150, v.height * 0.37)));
+  const top = Math.round(Math.max(118, Math.min(180, v.height * 0.46)));
   return { side, top };
 }
 
@@ -55,48 +55,163 @@ function drawMobileHud(ctx: CanvasRenderingContext2D, theme: Theme, view: View, 
   const st = game.engine.peek();
   const pen = st.phase === 'penalty' ? game.penaltyCups()[Math.min(game.penaltyCursor, game.penaltyCups().length - 1)] : undefined;
   for (const team of ['A', 'B'] as TeamId[]) {
-    const x = team === 'A' ? 0 : view.width - side;
-    // The column: near-black, with a gold inner edge on the side facing the game.
-    ctx.fillStyle = '#0e0c0a';
-    ctx.fillRect(x, 0, side, view.height);
-    ctx.fillStyle = 'rgba(255, 244, 220, 0.03)';
-    for (let y = 0; y < view.height; y += 4) ctx.fillRect(x, y, side, 1);
-    const ex = team === 'A' ? side - 3 : x;
+    const left = team === 'A';
+    const x = left ? 0 : view.width - side;
+    // The column: dark wood planks, like the basement's walls, with a gold-trimmed edge facing the game.
+    ctx.drawImage(planks(side, view.height, left), x, 0);
+    const ex = left ? side - 4 : x;
     ctx.fillStyle = c.ink;
-    ctx.fillRect(ex, 0, 3, view.height);
-    ctx.fillStyle = c.uiEdge;
-    ctx.fillRect(team === 'A' ? side - 5 : x + 3, 0, 2, view.height);
+    ctx.fillRect(ex, 0, 4, view.height);
+    ctx.fillStyle = '#c8902a';
+    ctx.fillRect(left ? side - 6 : x + 4, 0, 2, view.height);
+    ctx.fillStyle = 'rgba(255, 209, 102, 0.25)';
+    ctx.fillRect(left ? side - 7 : x + 6, 0, 1, view.height);
     const cpuTeam = (team === 'B' && game.cfg.players.mode === 'coop') || (game.cfg.players.mode === 'custom' && allCpu(game.cfg, team));
-    drawColumnPanel(ctx, theme, game, team, st.cups[team], x + 8, 8, side - 18, top - 14, cpuTeam, pen?.team === team ? pen.id : null, team === 'A' ? 0 : 2);
+    const px = x + (left ? 8 : 10);
+    const pw = side - 18;
+    drawColumnPanel(ctx, theme, game, team, st.cups[team], px, 8, pw, top - 14, cpuTeam, pen?.team === team ? pen.id : null);
+    // In the free space under the panel: who's playing for this team.
+    const free = freeBelowPanel(view, team);
+    const names = game.teamLine(team);
+    if (names && free.h >= 22) {
+      const ny = free.y + Math.min(free.h, 40) / 2;
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.fillRect(px + 4, ny - 10, pw - 8, 20);
+      ctx.font = theme.fonts.label;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = c.textDim;
+      ctx.fillText(names, px + pw / 2, ny, pw - 16);
+    }
   }
-  // The middle: status and referee's bar, scaled to the screen's height (clear of the pause button in the corner).
+  // The middle: only the referee's latest call (it fades), scaled to the screen.
   const inset = 52;
   const mid = view.width - side * 2 - inset * 2;
   const k = Math.max(0.6, Math.min(1, view.height / 620, mid / 480));
   ctx.save();
   ctx.translate(side + inset, 0);
   ctx.scale(k, k);
-  drawHud(ctx, theme, { ...view, width: mid / k, height: view.height / k }, game, false);
+  drawHud(ctx, theme, { ...view, width: mid / k, height: view.height / k }, game, false, false);
   ctx.restore();
 }
 
-/** A team panel sized for a side column: name and cups left on top, the rack from above under them. */
-function drawColumnPanel(ctx: CanvasRenderingContext2D, theme: Theme, game: Game, team: TeamId, cups: Cup[], x: number, y: number, w: number, h: number, cpuTeam: boolean, picked: string | null, nudge: number): void {
+/** The space between a column's team panel and its controls (CSS px), for the names plate. */
+function freeBelowPanel(view: View, team: TeamId): { y: number; h: number } {
+  const ml = mobileLayout(view);
+  const r = controlRects({ ...ml, width: view.width, height: view.height, leftHanded: leftHandedHud });
+  const aimSide = (team === 'A') !== leftHandedHud;
+  const topOfControls = aimSide ? r.pad.y : r.style[0].y;
+  return { y: ml.top, h: topOfControls - ml.top - 6 };
+}
+let leftHandedHud = false;
+export function setHudLeftHanded(on: boolean): void {
+  leftHandedHud = on;
+}
+
+/** Dark vertical planks with a little grain, cached by size. */
+const plankCache = new Map<string, HTMLCanvasElement>();
+function planks(w: number, h: number, left: boolean): HTMLCanvasElement {
+  const key = `${w}x${h}:${left}`;
+  const hit = plankCache.get(key);
+  if (hit) return hit;
+  const cv = document.createElement('canvas');
+  cv.width = Math.max(1, Math.round(w));
+  cv.height = Math.max(1, Math.round(h));
+  const o = cv.getContext('2d')!;
+  const tones = ['#2e2014', '#352518', '#2a1d12', '#322316'];
+  const pw = 16;
+  let seed = left ? 7 : 13;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let x = 0, i = 0; x < cv.width; x += pw, i++) {
+    o.fillStyle = tones[i % tones.length];
+    o.fillRect(x, 0, pw, cv.height);
+    o.fillStyle = 'rgba(0,0,0,0.45)';
+    o.fillRect(x, 0, 2, cv.height);
+    o.fillStyle = 'rgba(255, 220, 160, 0.035)';
+    o.fillRect(x + 2, 0, 1, cv.height);
+    // Grain streaks and the odd knot.
+    for (let k = 0; k < cv.height / 18; k++) {
+      const gy = Math.floor(rnd() * cv.height);
+      o.fillStyle = rnd() < 0.5 ? 'rgba(255, 220, 160, 0.04)' : 'rgba(0,0,0,0.25)';
+      o.fillRect(x + 4 + Math.floor(rnd() * (pw - 8)), gy, 2, 6 + Math.floor(rnd() * 14));
+    }
+    if (rnd() < 0.5) {
+      o.fillStyle = 'rgba(0,0,0,0.35)';
+      o.fillRect(x + 5 + Math.floor(rnd() * 6), Math.floor(rnd() * cv.height), 4, 4);
+    }
+    // Plank ends.
+    const cut = Math.floor(rnd() * cv.height);
+    o.fillStyle = 'rgba(0,0,0,0.5)';
+    o.fillRect(x, cut, pw, 2);
+  }
+  // Darker toward the outer edge, so the controls and the panel stand out.
+  const g = o.createLinearGradient(0, 0, cv.width, 0);
+  g.addColorStop(left ? 0 : 1, 'rgba(0,0,0,0.5)');
+  g.addColorStop(left ? 1 : 0, 'rgba(0,0,0,0.12)');
+  o.fillStyle = g;
+  o.fillRect(0, 0, cv.width, cv.height);
+  plankCache.set(key, cv);
+  return cv;
+}
+
+/** What a team is doing right now, for its column's lamp: the words, and whether it's that team's move. */
+function teamState(game: Game, team: TeamId): { text: string; active: boolean; urgent?: boolean } {
+  const st = game.engine.peek();
+  switch (st.phase) {
+    case 'awaitServe':
+      return st.server.team === team ? { text: game.solo ? 'SERVE' : `${game.nameOf(st.server)} serves`, active: true } : { text: 'Wait', active: false };
+    case 'serveInFlight':
+    case 'rally': {
+      const r = st.rally!;
+      if (r.target !== team) return { text: 'Wait', active: false };
+      if (r.cupAtRisk) return { text: 'SAVE IT!', active: true, urgent: true };
+      const due = game.activePlayer(team);
+      return { text: game.solo || !due ? 'TO HIT' : `${game.nameOf(due)} hits`, active: true };
+    }
+    case 'penalty':
+      return st.penalty!.chooser === team ? { text: 'Pick a cup', active: true, urgent: true } : { text: 'Wait', active: false };
+    case 'gameOver':
+      return st.winner === team ? { text: 'WINS!', active: true } : { text: 'Game over', active: false };
+  }
+}
+
+/** A team panel sized for a side column: name and cups left, the rack from above, and a lamp saying what the team's doing. */
+function drawColumnPanel(ctx: CanvasRenderingContext2D, theme: Theme, game: Game, team: TeamId, cups: Cup[], x: number, y: number, w: number, h: number, cpuTeam: boolean, picked: string | null): void {
   const c = theme.colors;
   const col = teamColor(theme, team);
-  pixelFrame(ctx, x + nudge, y, w, h, { edge: col, fill: '#16130f', accent: col, ink: c.ink });
+  pixelFrame(ctx, x, y, w, h, { edge: col, fill: '#16130f', accent: col, ink: c.ink });
   const ink = { top: team === 'A' ? '#ffd9d2' : '#dbe8ff', bottom: col, outline: c.ink, shadow: 'rgba(0,0,0,0.6)' };
   const live = cups.filter((k) => k.state !== 'removed');
   const big = w >= 170 ? 2 : 1;
-  drawPixelType(ctx, cpuTeam ? 'CPU' : `TEAM ${team}`, x + nudge + 10, y + 14, big, ink, 'left');
-  drawPixelType(ctx, String(live.length), x + nudge + w - 10, y + 14, big, { top: '#fffaf0', bottom: '#f3dcae', outline: c.ink, shadow: 'rgba(0,0,0,0.6)' }, 'right');
-  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  drawPixelType(ctx, cpuTeam ? 'CPU' : `TEAM ${team}`, x + 10, y + 14, big, ink, 'left');
+  drawPixelType(ctx, String(live.length), x + w - 10, y + 14, big + (w >= 140 ? 1 : 0), { top: '#fffaf0', bottom: '#f3dcae', outline: c.ink, shadow: 'rgba(0,0,0,0.6)' }, 'right');
+  // The lamp strip along the bottom.
+  const lampH = 22;
+  const ly = y + h - lampH - 6;
+  const s = teamState(game, team);
+  const blink = s.urgent && Math.floor(game.time * 4) % 2 === 0;
+  ctx.fillStyle = s.active ? (s.urgent ? (blink ? '#5a2a10' : '#3a1c0c') : '#3a3018') : 'rgba(0,0,0,0.45)';
+  ctx.fillRect(x + 6, ly, w - 12, lampH);
+  // The lamp itself: lit gold when it's this team's move.
+  const lx = x + 12;
+  ctx.fillStyle = c.ink;
+  ctx.fillRect(lx, ly + 5, 12, 12);
+  ctx.fillStyle = s.active ? (s.urgent ? '#ff8a6b' : '#ffd166') : '#3a332a';
+  ctx.fillRect(lx + 2, ly + 7, 8, 8);
+  if (s.active) {
+    ctx.fillStyle = 'rgba(255,255,255,0.7)';
+    ctx.fillRect(lx + 3, ly + 8, 3, 2);
+  }
+  pxText(ctx, s.text, lx + 18, ly + lampH / 2, 1, s.active ? (s.urgent ? INK.coral : INK.gold) : INK.dim, 'left', w - 44);
+  // The rack fills the middle.
   const ry = y + 24 + big * 2;
-  ctx.fillRect(x + nudge + 8, ry, w - 16, h - (ry - y) - 8);
-  drawRack(ctx, theme, game, team, cups, x + nudge + 8, ry, w - 16, h - (ry - y) - 8, picked);
+  const rh = ly - ry - 6;
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.fillRect(x + 8, ry, w - 16, rh);
+  drawRack(ctx, theme, game, team, cups, x + 8, ry, w - 16, rh, picked);
 }
 
-function drawHud(ctx: CanvasRenderingContext2D, theme: Theme, v: View, game: Game, teams = true): void {
+function drawHud(ctx: CanvasRenderingContext2D, theme: Theme, v: View, game: Game, teams = true, strip = true): void {
   const st = game.engine.peek();
   const c = theme.colors;
   const W = v.width;
@@ -112,77 +227,62 @@ function drawHud(ctx: CanvasRenderingContext2D, theme: Theme, v: View, game: Gam
     drawTeamPanel(ctx, theme, game, team, st.cups[team], x, M, teamW, TEAM_H, cpuTeam, pen?.team === team ? pen.id : null);
   }
 
-  // --- Status pill, top center.
-  let status: string;
-  switch (st.phase) {
-    case 'awaitServe':
-      status = `${game.nameOf(st.server)} serves to ${game.nameOf(diagonalOf(st.server))}`;
-      break;
-    case 'serveInFlight':
-    case 'rally': {
-      const due = game.activePlayer(st.rally!.target);
-      status = st.rally!.cupAtRisk ? `SAVE IT, Team ${st.rally!.target}!` : `${due ? game.nameOf(due) : ''} to hit`;
-      break;
-    }
-    case 'penalty':
-      status = st.penalty!.chooser === st.penalty!.team ? `Team ${st.penalty!.team}: pick a cup to lose half` : `Team ${st.penalty!.chooser}: pick which Team ${st.penalty!.team} cup loses half`;
-      break;
-    case 'gameOver':
-      status = `Team ${st.winner} wins the game`;
-      break;
-  }
-  const bits = [`Server ${game.nameOf(st.server)}`, `Misses ${st.missCount}/${game.cfg.serveTableMissLimit}`];
-  if (game.cfg.matchFormat === 'bestOf3') bits.push(`Games A ${game.match.wins.A}–${game.match.wins.B} B`);
-  if (st.sinkChain && st.sinkChain.length > 1) bits.push(`Chain ${game.nameOf(st.sinkChain.player)} x${st.sinkChain.length}`);
-  ctx.font = theme.fonts.title;
-  const want = Math.max(ctx.measureText(status).width, 260) + 40;
-  // On narrow screens the pill drops below the team panels instead of squeezing between them.
-  const narrow = W - 2 * (teamW + M * 2) < Math.min(want, 300);
-  const sw = narrow ? Math.min(W - 2 * M, want) : Math.min(W - 2 * (teamW + M * 2), want);
-  const sy = narrow && teams ? M + TEAM_H + 10 : M;
+  // --- Status: one slim strip at the top saying whose turn it is, with small chips (misses, games, chain).
+  // Mobile mode leaves it out: each side column says what its team is doing.
   const urgent = st.phase === 'penalty' || !!st.rally?.cupAtRisk;
-  panel(ctx, theme, W / 2 - sw / 2, sy, sw, 52, urgent ? c.penaltyCursor : c.uiEdge);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = urgent ? c.penaltyCursor : c.text;
-  ctx.fillText(status, W / 2, sy + 18, sw - 16);
-  ctx.font = theme.fonts.label;
-  ctx.fillStyle = c.textDim;
-  ctx.fillText(bits.join('  ·  '), W / 2, sy + 38, sw - 16);
+  let sy = M;
+  let stripBottom = M;
+  if (strip) {
+    const status = shortStatus(game);
+    const chips: string[] = [];
+    if (st.missCount) chips.push(`MISS ${st.missCount}/${game.cfg.serveTableMissLimit}`);
+    if (game.cfg.matchFormat === 'bestOf3') chips.push(`GAMES ${game.match.wins.A}-${game.match.wins.B}`);
+    if (st.sinkChain && st.sinkChain.length > 1) chips.push(`CHAIN X${st.sinkChain.length}`);
+    const chipW = chips.reduce((a, t) => a + pixelTypeWidth(t, 1) + 22, 0);
+    const room = W - 2 * (teamW + M * 2);
+    const want = Math.min(pixelTypeWidth(status, 2), 360) + chipW + 30;
+    // Too narrow between the team panels: it drops below them.
+    if (teams && room < Math.min(want, 240)) sy = M + TEAM_H + 8;
+    const sw = Math.min(want, teams && sy === M ? room : W - 2 * M);
+    const sx = W / 2 - sw / 2;
+    pixelFrame(ctx, sx, sy, sw, 30, { edge: urgent ? c.penaltyCursor : c.uiEdge, fill: c.hudPanel3d, ink: c.ink });
+    const ink = urgent ? INK.gold : INK.cream;
+    pxText(ctx, status, sx + 14, sy + 15, 2, ink, 'left', sw - chipW - 28);
+    let cx = sx + sw - 10;
+    for (const t of chips.slice().reverse()) {
+      const w = pixelTypeWidth(t, 1) + 14;
+      cx -= w;
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillRect(cx, sy + 8, w, 14);
+      pxText(ctx, t, cx + w / 2 + 1, sy + 15, 1, INK.dim, 'center');
+      cx -= 8;
+    }
+    stripBottom = sy + 30;
+  }
 
-  // --- Bottom bar: the newest referee call, with a one-line hint under it.
+  // --- The referee's latest call: a small note under the strip that fades after a few seconds.
+  // During a penalty pick it stays, saying how to pick.
+  const msg = game.messages[game.messages.length - 1];
+  const age = msg ? game.time - msg.time : Infinity;
+  const life = 3.2;
+  const penaltyHint = st.phase === 'penalty' ? (touchHud ? `Team ${st.penalty!.chooser}: tap a cup to pick it` : `Team ${st.penalty!.chooser}: aim keys pick a cup, hit key confirms (or click it)`) : '';
+  const note = penaltyHint || (msg && age < life ? msg.text : '');
+  if (note) {
+    ctx.font = theme.fonts.label;
+    const nw = Math.min(W - 2 * M, ctx.measureText(note).width + 26);
+    const ny = stripBottom + 6;
+    ctx.save();
+    if (!penaltyHint) ctx.globalAlpha *= Math.min(1, (life - age) / 0.5, age / 0.12);
+    pixelFrame(ctx, W / 2 - nw / 2, ny, nw, 24, { edge: penaltyHint ? c.penaltyCursor : 'rgba(92, 77, 40, 0.8)', fill: 'rgba(10, 9, 8, 0.78)', ink: c.ink });
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = penaltyHint ? c.penaltyCursor : c.text;
+    ctx.fillText(note, W / 2, ny + 12, nw - 16);
+    ctx.restore();
+  }
   const coop = game.cfg.players.mode === 'coop';
-  const hint =
-    st.phase === 'gameOver'
-      ? ''
-      : st.phase === 'penalty'
-      ? touchHud
-        ? `Team ${st.penalty!.chooser}: tap a cup to pick it`
-        : `Team ${st.penalty!.chooser}: aim keys pick a cup, hit key confirms (or click it)`
-      : touchHud
-        ? st.phase === 'awaitServe'
-          ? 'Drag the pad to aim · HIT to toss, HIT again as the rings meet'
-          : 'Drag to aim · HIT as the rings meet · keep dragging as you hit for spin'
-        : st.phase === 'awaitServe'
-          ? 'Aim, then hit to toss · hit again as the rings meet · hold a direction for spin'
-          : 'Aim before the ball arrives · hit as the rings meet · hold a direction for spin';
-  const newest = game.messages[game.messages.length - 1]?.text ?? '';
-  ctx.font = theme.fonts.bar;
-  // With touch controls in the bottom corners, the bar sits under the status pill instead.
-  const mw = Math.min(touchHud ? W - 2 * M : W - 2 * M, Math.max(ctx.measureText(newest).width, ctx.measureText(hint).width * 0.86) + 48);
-  const mh = 46;
-  const my = touchHud ? sy + 52 + 8 : v.height - M - mh;
-  panel(ctx, theme, W / 2 - mw / 2, my, mw, mh, c.uiEdge);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = c.text;
-  ctx.font = theme.fonts.bar;
-  ctx.fillText(newest, W / 2, my + 16, mw - 16);
-  ctx.font = theme.fonts.small;
-  ctx.fillStyle = st.phase === 'penalty' ? c.penaltyCursor : c.textDim;
-  ctx.fillText(hint, W / 2, my + 33, mw - 16);
   // Keys in the bottom corners, when there is room beside the bar.
-  if (!touchHud && W - mw > 2 * 230) {
+  if (!touchHud && W > 2 * 230) {
     ctx.font = theme.fonts.label;
     const tag = (text: string, x: number, align: CanvasTextAlign, col: string) => {
       const w = ctx.measureText(text).width + 14;
@@ -312,5 +412,24 @@ function drawRack(ctx: CanvasRenderingContext2D, theme: Theme, game: Game, team:
       ctx.lineWidth = 2;
       ctx.strokeRect(x + (cx - r - 1.5) * PX, y + (cy - r - 1.5) * PX, (2 * r + 3) * PX, (2 * r + 3) * PX);
     }
+  }
+}
+
+/** Whose turn it is, in a few words. */
+export function shortStatus(game: Game): string {
+  const st = game.engine.peek();
+  switch (st.phase) {
+    case 'awaitServe':
+      return `${game.nameOf(st.server)} serves`;
+    case 'serveInFlight':
+    case 'rally': {
+      if (st.rally!.cupAtRisk) return `Save it, Team ${st.rally!.target}!`;
+      const due = game.activePlayer(st.rally!.target);
+      return due ? `${game.nameOf(due)} to hit` : `Team ${st.rally!.target} to hit`;
+    }
+    case 'penalty':
+      return `Team ${st.penalty!.chooser} picks a cup`;
+    case 'gameOver':
+      return `Team ${st.winner} wins`;
   }
 }

@@ -1230,3 +1230,21 @@ above it. Each column starts with a compact team panel (team, cups left and
 the rack from above). The status pill and the referee's bar sit at the top of
 the middle, clear of the small pause button in its corner. Settings > Touch
 controls: Aim right mirrors the columns for left-handed play.
+
+## Version 2.12
+
+**Slimmer match status.** The big status pill and the referee's bar at the
+bottom are gone. A single slim strip at the top says whose turn it is ("B-L
+serves", "A-R to hit", "Save it, Team B!") in pixel lettering, with small
+chips only when they matter (table misses, games in a best of 3, a sink
+chain). The referee's latest call shows for about three seconds in a small
+note under the strip, then fades; during a penalty pick the note stays and
+says how to pick. The key tags in the bottom corners stay.
+
+**Mobile columns.** No strip in mobile mode: each side column says what its
+team is doing instead. The team panel gains a lamp along its bottom (lit gold
+with "A-L hits" / "Serve" on your move, coral and blinking for "Save it!" and
+penalty picks, dark "Wait" otherwise), the columns are dark wood planks with
+a gold-trimmed edge, and the players' names sit in the space above the aim
+pad. Only the referee's fading note shows over the game. Style buttons drop a
+trailing "hit" from the name so it fits ("Flat fast").
