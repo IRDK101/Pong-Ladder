@@ -103,17 +103,28 @@ const partner = (cfg: GameConfig) => {
   players('custom')(cfg);
   cfg.players.partner = true;
 };
-/** The Spot choice that takes the table to the moon. */
-export const MOON_SPOT = 'On the moon';
+/**
+ * Settings: where the table is set up (the Zetement basement, the Moon, more
+ * to come), each with its own spots. Picking a spot from another setting
+ * isn't possible: the Spot choice only offers the current setting's.
+ */
+export const SETTINGS: { name: string; blurb: string; spots: string[] }[] = [
+  { name: 'Zetement', blurb: 'The basement', spots: VENUE_ORDER.map((v) => VENUES[v].spot) },
+  { name: 'Moon', blurb: 'Low gravity · spacesuits', spots: ['Landing site'] },
+];
+/** Which setting each Spot value belongs to (parallel to the Spot choice's values). */
+const SPOT_SETTING = SETTINGS.flatMap((st, i) => st.spots.map(() => i));
 /** Modes one person can play on one device (mobile mode offers only these). */
 export const SOLO_MODES = ['1v1 vs CPU', '2v2 with a CPU partner'];
 const cpu = (d: GameConfig['players']['cpu']) => (cfg: GameConfig) => {
   cfg.players.cpu = d;
 };
 
-export type OptionId = 'players' | 'cpu' | 'view' | 'table' | 'spot' | 'formation' | 'match' | 'speed' | 'ski';
+export type OptionId = 'players' | 'cpu' | 'view' | 'table' | 'setting' | 'spot' | 'formation' | 'match' | 'speed' | 'ski';
 /** Home-screen rows. Spot, Cups, Match, View and Ski collision are set on the Table and House rules screens. */
-export type RowId = 'players' | 'cpu' | 'table' | 'speed' | 'rules' | 'mobile' | 'playingAs' | 'collection' | 'quick' | 'draft' | 'online' | 'characters' | 'account' | 'leaderboard' | 'help' | 'settings';
+/** The four home-screen groups (each a drop-down heading). */
+export type GroupId = 'gMatch' | 'gRules' | 'gPlay' | 'gMore';
+export type RowId = GroupId | 'players' | 'cpu' | 'table' | 'speed' | 'rules' | 'mobile' | 'playingAs' | 'collection' | 'quick' | 'draft' | 'online' | 'characters' | 'account' | 'leaderboard' | 'help' | 'settings';
 /** Rows that open a drop-down list of their values. */
 export type DropId = 'players' | 'cpu';
 
@@ -134,7 +145,8 @@ const CHOICES: (Choice & { id: OptionId })[] = [
   { id: 'cpu', label: 'CPU level', values: DIFFICULTIES.map((d) => ({ label: DIFFICULTY_LABELS[d], apply: cpu(d) })), start: 2 },
   { id: 'view', label: 'View', values: [{ label: 'Behind Team A', apply: set('view', 'behindA') }, { label: 'Split screen', apply: set('view', 'split') }] },
   { id: 'table', label: 'Table', values: DESIGN_ORDER.map((d) => ({ label: DESIGNS[d].name, apply: set('design', d) })) },
-  { id: 'spot', label: 'Spot', values: [...VENUE_ORDER.map((v) => ({ label: VENUES[v].spot, apply: set('venue', v) })), { label: MOON_SPOT, apply: (cfg: GameConfig) => ((cfg.venue = 'saints'), applyMoon(cfg)) }] },
+  { id: 'setting', label: 'Setting', values: [{ label: 'Zetement', apply: (cfg: GameConfig) => applyMoon(cfg, false) }, { label: 'Moon', apply: (cfg: GameConfig) => applyMoon(cfg, true) }] },
+  { id: 'spot', label: 'Spot', values: [...VENUE_ORDER.map((v) => ({ label: VENUES[v].spot, apply: set('venue', v) })), { label: 'Landing site', apply: set('venue', 'saints') }] },
   { id: 'formation', label: 'Cups', values: [{ label: 'Tree · 11', apply: set('formation', 'tree') }, { label: 'Shrub · 7', apply: set('formation', 'shrub') }] },
   { id: 'match', label: 'Match', values: [{ label: 'Single game', apply: set('matchFormat', 'single') }, { label: 'Best of 3', apply: set('matchFormat', 'bestOf3') }] },
   { id: 'speed', label: 'Speed', values: SPEED_STEPS.map((l) => ({ label: l.label, apply: speed(l.timeScale, l.window) })), start: SPEED_MID },
@@ -142,6 +154,8 @@ const CHOICES: (Choice & { id: OptionId })[] = [
 ];
 
 const TABLE_ROW = CHOICES.findIndex((c) => c.id === 'table');
+const SETTING_ROW = CHOICES.findIndex((c) => c.id === 'setting');
+const SPOT_ROW = CHOICES.findIndex((c) => c.id === 'spot');
 const choiceIndex = (id: RowId | OptionId) => CHOICES.findIndex((c) => c.id === id);
 
 export type MenuAction = 'draft' | 'quick' | 'online' | 'leaderboard' | 'pickTable' | 'pickCharacters' | 'rules' | 'toggleMobile' | 'collection' | 'characters' | 'account' | 'help' | 'settings' | 'backup' | null;
@@ -157,88 +171,75 @@ export interface MenuRow {
   dim?: boolean;
   /** Opens a drop-down list (Mode, CPU level). */
   drop?: boolean;
+  /** A group heading (Match, House rules, Play, More): opens or closes its group. */
+  header?: boolean;
+  /** For a heading: whether its group is open. */
+  open?: boolean;
 }
 
 // ------------------------------------------------------------------ layout
 // The title screen is laid out on a 1131×660 design, scaled to the screen.
-// Left: MATCH (mode, CPU level, who plays, table and cups) and HOUSE RULES
-// (the speed bar and one row that opens the rest). Right: the Collection
-// card (level, loot boxes), PLAY, MORE.
+// Left: the big title, and the Collection card under it. Right: four
+// drop-down groups (Match, House rules, Play, More), one open at a time.
+// Phones on their side get a shorter design; tall screens stack everything.
 
 const LX = 56;
 const LW = 470;
-const RX = 588;
-const RW = 486;
-const RULES_Y = 470;
-
-type Box = { x: number; y: number; w: number; h: number };
-const RECTS: Record<RowId, Box> = {
-  players: { x: LX, y: 232, w: LW, h: 30 },
-  cpu: { x: LX, y: 267, w: LW, h: 30 },
-  playingAs: { x: LX, y: 302, w: LW, h: 46 },
-  table: { x: LX, y: 353, w: LW, h: 46 },
-  speed: { x: LX, y: RULES_Y, w: LW, h: 46 },
-  rules: { x: LX, y: RULES_Y + 52, w: LW, h: 42 },
-  collection: { x: RX, y: 40, w: RW, h: 132 },
-  quick: { x: RX, y: 226, w: RW, h: 44 },
-  draft: { x: RX, y: 275, w: RW, h: 44 },
-  online: { x: RX, y: 324, w: RW, h: 44 },
-  characters: { x: RX, y: 434, w: RW, h: 28 },
-  account: { x: RX, y: 465, w: RW, h: 28 },
-  leaderboard: { x: RX, y: 496, w: RW, h: 28 },
-  help: { x: RX, y: 527, w: RW, h: 28 },
-  settings: { x: RX, y: 558, w: RW, h: 28 },
-  mobile: { x: RX + RW - 196, y: 624, w: 196, h: 30 },
-};
-
-// Portrait (phones): one column on a 560-wide design — progress, play, match, rules, more.
 const PX = 28;
 const PW = 504;
-const PORTRAIT: Record<RowId, Box> = {
-  collection: { x: PX, y: 200, w: PW, h: 132 },
-  quick: { x: PX, y: 384, w: PW, h: 46 },
-  draft: { x: PX, y: 436, w: PW, h: 46 },
-  online: { x: PX, y: 488, w: PW, h: 46 },
-  players: { x: PX, y: 594, w: PW, h: 32 },
-  cpu: { x: PX, y: 631, w: PW, h: 32 },
-  playingAs: { x: PX, y: 668, w: PW, h: 46 },
-  table: { x: PX, y: 719, w: PW, h: 46 },
-  speed: { x: PX, y: 825, w: PW, h: 46 },
-  rules: { x: PX, y: 877, w: PW, h: 42 },
-  characters: { x: PX, y: 979, w: PW, h: 32 },
-  account: { x: PX, y: 1015, w: PW, h: 32 },
-  leaderboard: { x: PX, y: 1051, w: PW, h: 32 },
-  help: { x: PX, y: 1087, w: PW, h: 32 },
-  settings: { x: PX, y: 1123, w: PW, h: 32 },
-  mobile: { x: PX, y: 1192, w: PW, h: 34 },
-};
-
-// Short landscape screens (phones turned sideways, small windows): no logo and no key legend,
-// the Collection card shrinks to one row, and everything else is bigger.
 const SH = 436;
-const SHORT: Record<RowId, Box> = {
-  players: { x: LX, y: 46, w: LW, h: 32 },
-  cpu: { x: LX, y: 83, w: LW, h: 32 },
-  playingAs: { x: LX, y: 120, w: LW, h: 46 },
-  table: { x: LX, y: 171, w: LW, h: 46 },
-  speed: { x: LX, y: 276, w: LW, h: 46 },
-  rules: { x: LX, y: 328, w: LW, h: 42 },
-  quick: { x: RX, y: 46, w: RW, h: 44 },
-  draft: { x: RX, y: 95, w: RW, h: 44 },
-  online: { x: RX, y: 144, w: RW, h: 44 },
-  characters: { x: RX, y: 250, w: RW, h: 30 },
-  account: { x: RX, y: 284, w: RW, h: 30 },
-  leaderboard: { x: RX, y: 318, w: RW, h: 30 },
-  help: { x: RX, y: 352, w: RW, h: 30 },
-  settings: { x: RX, y: 386, w: RW, h: 30 },
-  collection: { x: LX, y: 396, w: LW - 186, h: 28 },
-  mobile: { x: LX + LW - 176, y: 396, w: 176, h: 28 },
-};
+
+type Box = { x: number; y: number; w: number; h: number };
 
 /** Which home-screen layout: the full landscape design, the tall phone one, or the short landscape one. */
 export type MenuKind = 'wide' | 'portrait' | 'short';
 const kindOf = (k: MenuKind | boolean | undefined): MenuKind => (k === true ? 'portrait' : k === false || k === undefined ? 'wide' : k);
-const RECTS_OF: Record<MenuKind, Record<RowId, Box>> = { wide: RECTS, portrait: PORTRAIT, short: SHORT };
+
+const GROUPS: { id: GroupId; title: string; ids: RowId[] }[] = [
+  { id: 'gMatch', title: 'MATCH', ids: ['players', 'cpu', 'playingAs', 'table'] },
+  { id: 'gRules', title: 'HOUSE RULES', ids: ['speed', 'rules'] },
+  { id: 'gPlay', title: 'PLAY', ids: ['quick', 'draft', 'online'] },
+  { id: 'gMore', title: 'MORE', ids: ['characters', 'account', 'leaderboard', 'help', 'settings', 'mobile'] },
+];
+const GROUP_IDS = GROUPS.map((g) => g.id);
+const isGroup = (id: RowId): id is GroupId => (GROUP_IDS as RowId[]).includes(id);
+
+/** Row heights (design pixels). */
+const ROW_H: Partial<Record<RowId, number>> = { players: 30, cpu: 30, playingAs: 46, table: 46, speed: 46, rules: 42, quick: 44, draft: 44, online: 44, characters: 28, account: 28, leaderboard: 28, help: 28, settings: 28, mobile: 30 };
+
+/** The open group, shared by the layout (one menu per page). */
+let openGroup: GroupId | null = 'gPlay';
+
+/** Where everything sits for a layout, with `open` expanded. Rows of closed groups have no box. */
+function layoutFor(kind: MenuKind, open: GroupId | null): Partial<Record<RowId, Box>> {
+  const out: Partial<Record<RowId, Box>> = {};
+  const col = kind === 'portrait' ? { x: PX, w: PW, y: 470 } : kind === 'short' ? { x: 596, w: 484, y: 18 } : { x: 596, w: 484, y: 48 };
+  out.collection = kind === 'portrait' ? { x: PX, y: 300, w: PW, h: 132 } : kind === 'short' ? { x: LX, y: 340, w: LW, h: 30 } : { x: LX, y: 360, w: LW, h: 132 };
+  const HH = kind === 'short' ? 36 : 42;
+  const gap = kind === 'short' ? 10 : 14;
+  let y = col.y;
+  for (const g of GROUPS) {
+    out[g.id] = { x: col.x, y, w: col.w, h: HH };
+    y += HH;
+    if (g.id === open) {
+      y += 4;
+      for (const id of g.ids) {
+        const h = (ROW_H[id] ?? 30) + (kind === 'short' && (ROW_H[id] ?? 30) < 32 ? 2 : 0);
+        out[id] = { x: col.x + 12, y, w: col.w - 24, h };
+        y += h + 5;
+      }
+      y += 8;
+    }
+    y += gap;
+  }
+  return out;
+}
+
+/** The group a row belongs to (null for the Collection card). */
+function groupOfRow(id: RowId): GroupId | null {
+  if (isGroup(id)) return id;
+  return GROUPS.find((g) => g.ids.includes(id))?.id ?? null;
+}
 
 /** Narrow screens get the portrait layout. */
 export function isPortrait(v: { width: number; height: number }): boolean {
@@ -246,22 +247,9 @@ export function isPortrait(v: { width: number; height: number }): boolean {
 }
 
 /** Design-space rectangle of a menu row (for the screen's layout). */
-export function rowRect(id: RowId, kind: MenuKind | boolean = false) {
-  return RECTS_OF[kindOf(kind)][id];
+export function rowRect(id: RowId, kind: MenuKind | boolean = false): Box {
+  return layoutFor(kindOf(kind), openGroup)[id] ?? { x: -9999, y: -9999, w: 0, h: 0 };
 }
-
-/** The panels around groups of rows, with their headings. */
-/** Which home-screen group a row is in (its index in GROUPS), or -1 (the Collection card). */
-function groupOf(id: RowId): number {
-  return GROUPS.findIndex((g) => g.ids.includes(id));
-}
-
-const GROUPS: { title: string; ids: RowId[] }[] = [
-  { title: 'MATCH', ids: ['players', 'cpu', 'playingAs', 'table'] },
-  { title: 'HOUSE RULES', ids: ['speed', 'rules'] },
-  { title: 'PLAY', ids: ['quick', 'draft', 'online'] },
-  { title: 'MORE', ids: ['characters', 'account', 'leaderboard', 'help', 'settings'] },
-];
 
 export class Menu {
   private picks: number[] = CHOICES.map((c) => c.start ?? 0);
@@ -274,6 +262,7 @@ export class Menu {
     CHOICES.forEach((c, i) => {
       if (i !== TABLE_ROW) out[c.id] = c.values[this.picks[i]].label;
     });
+    out.open = openGroup ?? 'none';
     return out;
   }
 
@@ -286,6 +275,12 @@ export class Menu {
       const k = c.values.findIndex((v) => v.label === label);
       if (k >= 0) this.picks[i] = k;
     });
+    const o = (saved as Record<string, unknown>).open;
+    if (o === 'none') openGroup = null;
+    else if (typeof o === 'string' && (GROUP_IDS as string[]).includes(o)) openGroup = o as GroupId;
+    this.cursor = Math.max(0, this.rows().findIndex((r) => r.id === 'quick'));
+    // Saved before settings existed: the moon was a spot.
+    if ((saved as Record<string, unknown>).spot === 'On the moon') this.picks[SETTING_ROW] = 1;
   }
   /** Tables this player hasn't unlocked can't be picked. */
   tableLocked: (venue: string) => boolean = () => false;
@@ -301,6 +296,8 @@ export class Menu {
   leaderboardHint: () => string = () => '';
   /** The Online match row: who's in the lobby, and challenges waiting. */
   onlineInfo: () => { hint: string; challenges: number } = () => ({ hint: '', challenges: 0 });
+  /** Every new menu starts with Play open (a saved choice is put back by restore()). */
+  readonly startOpen = (openGroup = 'gPlay');
   /** Starts on Quick match, so the hit key plays straight away. */
   cursor = this.rows().findIndex((r) => r.id === 'quick');
 
@@ -318,6 +315,12 @@ export class Menu {
 
   /** Put the cursor on a row. */
   focus(id: RowId): void {
+    // A row inside a closed group: open that group first.
+    const g = groupOfRow(id);
+    if (g && g !== id && openGroup !== g) {
+      openGroup = g;
+      this.openAt = typeof performance !== 'undefined' ? performance.now() : 0;
+    }
     const i = this.rows().findIndex((r) => r.id === id);
     if (i >= 0) this.cursor = i;
   }
@@ -335,7 +338,25 @@ export class Menu {
   }
 
   private pickOf(i: number): number {
-    return i === TABLE_ROW ? this.tablePick() : this.picks[i];
+    if (i === TABLE_ROW) return this.tablePick();
+    // A spot always belongs to the current setting (the setting's first spot otherwise).
+    if (i === SPOT_ROW) {
+      const st = this.picks[SETTING_ROW];
+      return SPOT_SETTING[this.picks[i]] === st ? this.picks[i] : SPOT_SETTING.indexOf(st);
+    }
+    return this.picks[i];
+  }
+
+  /** The current setting's spots, by name, and which of them is picked. */
+  settingSpots(): string[] {
+    return SETTINGS[this.picks[SETTING_ROW]].spots;
+  }
+  settingSpot(): number {
+    return this.pickOf(SPOT_ROW) - SPOT_SETTING.indexOf(this.picks[SETTING_ROW]);
+  }
+  setSettingSpot(k: number): void {
+    const base = SPOT_SETTING.indexOf(this.picks[SETTING_ROW]);
+    if (k >= 0 && k < this.settingSpots().length) this.setOption('spot', base + k);
   }
 
   rows(): MenuRow[] {
@@ -344,7 +365,7 @@ export class Menu {
       return { id: id as RowId, label: CHOICES[i].label, value: CHOICES[i].values[this.pickOf(i)].label };
     };
     const mode = this.picks ? this.modeNow() : 'versus';
-    return [
+    const all: MenuRow[] = [
       { ...opt('players'), drop: true },
       { ...opt('cpu'), dim: mode === 'versus', drop: true },
       { id: 'playingAs', label: 'Players', value: this.playingAs(), action: 'pickCharacters', picker: true },
@@ -362,6 +383,53 @@ export class Menu {
       { id: 'settings', label: 'Settings', action: 'settings' },
       { id: 'mobile', label: 'Mobile mode', value: this.mobileOn ? 'On' : 'Off', action: 'toggleMobile' },
     ];
+    // On screen: the Collection card, then each group's heading, with the open group's rows under it.
+    const byId = new Map(all.map((r) => [r.id, r]));
+    const out: MenuRow[] = [byId.get('collection')!];
+    for (const g of GROUPS) {
+      out.push({ id: g.id, label: g.title, header: true, open: openGroup === g.id, value: this.groupSummary(g.id) });
+      if (openGroup === g.id) for (const id of g.ids) out.push(byId.get(id)!);
+    }
+    return out;
+  }
+
+  /** A closed group's one-line summary, shown on its heading. */
+  groupSummary(id: GroupId): string {
+    if (id === 'gMatch') {
+      const mode = this.optionValue('players');
+      return this.modeNow() === 'versus' ? mode : `${mode} · ${this.optionValue('cpu')}`;
+    }
+    if (id === 'gRules') return `${this.optionValue('speed')} speed · ${this.optionValue('formation')}`;
+    if (id === 'gPlay') return 'Quick · Draft · Online';
+    return 'Characters · Profile · Settings';
+  }
+
+  /** The open group (null: all closed). Opening one closes the others. */
+  get open(): GroupId | null {
+    return openGroup;
+  }
+  set open(g: GroupId | null) {
+    const here = this.rows()[this.cursor]?.id;
+    openGroup = g;
+    this.dropdown = null;
+    // Keep the cursor on the same row (or on the heading if its row was folded away).
+    const rows = this.rows();
+    let k = rows.findIndex((r) => r.id === here);
+    if (k < 0) k = rows.findIndex((r) => r.id === (here ? groupOfRow(here) : null));
+    this.cursor = Math.max(0, k);
+    this.openAt = typeof performance !== 'undefined' ? performance.now() : 0;
+    this.onChange();
+  }
+  /** Open a group, or close it if it's the open one. */
+  toggleGroup(g: GroupId): void {
+    this.open = openGroup === g ? null : g;
+    this.focus(g);
+  }
+  private openAt = 0;
+  /** 0..1 as a just-opened group's rows slide in. */
+  openAmount(now: number): number {
+    const e = (now - this.openAt) / 180;
+    return e >= 1 ? 1 : e <= 0 ? 0 : 1 - Math.pow(1 - e, 3);
   }
 
   /** The Table & cups row's value: the table and where it stands (the cup look is added by the home screen). */
@@ -484,43 +552,34 @@ export class Menu {
       return;
     }
     const rows = this.rows();
-    const here = RECTS[rows[this.cursor].id];
-    const cx = (r: { x: number; w: number }) => r.x + r.w / 2;
-    const cy = (r: { y: number; h: number }) => r.y + r.h / 2;
+    // One column: up/down walk the rows (wrapping).
     if (dy) {
-      const col = rows.map((r, i) => ({ i, r: RECTS[r.id] })).filter(({ r }) => Math.abs(r.x - here.x) < 4);
-      col.sort((a, b) => cy(a.r) - cy(b.r));
-      const k = col.findIndex(({ i }) => i === this.cursor);
-      this.cursor = col[(k + dy + col.length) % col.length].i;
+      this.cursor = (this.cursor + Math.sign(dy) + rows.length) % rows.length;
       return;
     }
     if (!dx) return;
-    const ci = choiceIndex(rows[this.cursor].id);
-    if (ci >= 0) {
-      const k = CHOICES[ci].values.length;
-      if (CHOICES[ci].id === 'speed') {
-        // The spectrum stops at its ends instead of wrapping around.
-        const n = Math.max(0, Math.min(k - 1, this.picks[ci] + Math.sign(dx)));
-        if (n === this.picks[ci]) return;
-        this.setSpeedStep(n);
-        return;
-      }
-      if (rows[this.cursor].action) {
-        // Rows that open a screen (Table & cups) hop columns instead.
-      } else {
-      // Mobile mode skips modes that need a second player on this device.
-      do this.picks[ci] = (this.picks[ci] + dx + k) % k;
-      while (CHOICES[ci].id === 'players' && this.mobileOn && !SOLO_MODES.includes(CHOICES[ci].values[this.picks[ci]].label));
-      this.changeAt = { id: rows[this.cursor].id, dir: Math.sign(dx), at: typeof performance !== 'undefined' ? performance.now() : 0 };
-      this.onChange();
+    const row = rows[this.cursor];
+    // On a heading: right opens the group, left closes it.
+    if (row.header) {
+      const g = row.id as GroupId;
+      if (dx > 0 && openGroup !== g) this.open = g;
+      else if (dx < 0 && openGroup === g) this.open = null;
       return;
-      }
     }
-    // Hop columns, to the row nearest in height.
-    const left = here.x < RX;
-    const other = rows.map((r, i) => ({ i, r: RECTS[r.id] })).filter(({ r }) => (r.x < RX) !== left);
-    other.sort((a, b) => Math.abs(cy(a.r) - cy(here)) - Math.abs(cy(b.r) - cy(here)) || Math.abs(cx(a.r) - cx(here)) - Math.abs(cx(b.r) - cx(here)));
-    if (other.length) this.cursor = other[0].i;
+    const ci = choiceIndex(row.id);
+    if (ci < 0 || row.action) return;
+    const k = CHOICES[ci].values.length;
+    if (CHOICES[ci].id === 'speed') {
+      // The spectrum stops at its ends instead of wrapping around.
+      const n = Math.max(0, Math.min(k - 1, this.picks[ci] + Math.sign(dx)));
+      if (n !== this.picks[ci]) this.setSpeedStep(n);
+      return;
+    }
+    // Mobile mode skips modes that need a second player on this device.
+    do this.picks[ci] = (this.picks[ci] + dx + k) % k;
+    while (CHOICES[ci].id === 'players' && this.mobileOn && !SOLO_MODES.includes(CHOICES[ci].values[this.picks[ci]].label));
+    this.changeAt = { id: row.id, dir: Math.sign(dx), at: typeof performance !== 'undefined' ? performance.now() : 0 };
+    this.onChange();
   }
 
   // ------------------------------------------------------------ animation and pointer
@@ -638,6 +697,10 @@ export class Menu {
     if (!row) return null;
     this.cursor = i;
     this.pressed(row.id);
+    if (row.header) {
+      this.toggleGroup(row.id as GroupId);
+      return null;
+    }
     if (row.action) return row.action;
     if (row.drop) {
       const id = row.id as DropId;
@@ -661,6 +724,10 @@ export class Menu {
     }
     const row = this.rows()[this.cursor];
     this.pressed(row.id);
+    if (row.header) {
+      this.toggleGroup(row.id as GroupId);
+      return null;
+    }
     if (row.action) return row.action;
     if (row.drop) {
       this.openDropdown(row.id as DropId);
@@ -695,7 +762,7 @@ export function menuLayout(v: View): { s: number; ox: number; oy: number; portra
   const portrait = isPortrait(v);
   const kind: MenuKind = portrait ? 'portrait' : v.height < 540 ? 'short' : 'wide';
   const W = portrait ? 560 : MENU_W;
-  const H = portrait ? 1258 : kind === 'short' ? SH : MENU_H;
+  const H = portrait ? 1000 : kind === 'short' ? SH : MENU_H;
   const s = Math.min(v.width / W, v.height / H);
   return { s, ox: (v.width - W * s) / 2, oy: portrait ? Math.max(0, (v.height - H * s) / 2) : (v.height - H * s) / 2, portrait, kind };
 }
@@ -712,12 +779,13 @@ let logoCache: HTMLCanvasElement | null = null;
  * The logo, "PONG ZIMULATOR", drawn small and scaled up with hard pixel
  * edges. The Z is a gold Greek capital zeta (Ζ), for Zeta Psi.
  */
-function logo(theme: Theme): HTMLCanvasElement {
+/** The title, drawn small (two lines: a big "PONG", then "ZIMULATOR") and scaled up with hard pixel edges. */
+function bigLogo(theme: Theme): HTMLCanvasElement {
   if (logoCache) return logoCache;
   const m = theme.menu;
   const c = document.createElement('canvas');
-  c.width = 132;
-  c.height = 36;
+  c.width = 96;
+  c.height = 50;
   const x = c.getContext('2d')!;
   x.textBaseline = 'top';
   const word = (text: string, px: number, py: number, font: string, fill: string) => {
@@ -728,9 +796,9 @@ function logo(theme: Theme): HTMLCanvasElement {
     x.fillText(text, px, py);
     return x.measureText(text).width;
   };
-  word('PONG', 1, 1, 'bold 15px monospace', m.logo);
-  const zw = word('\u0396', 1, 17, 'bold 18px serif', m.accent);
-  word('IMULATOR', 1 + Math.ceil(zw) + 1, 19, 'bold 15px monospace', m.logo);
+  word('PONG', 1, 0, 'bold 25px monospace', m.logo);
+  const zw = word('\u0396', 1, 28, 'bold 19px serif', m.accent);
+  word('IMULATOR', 1 + Math.ceil(zw) + 1, 31, 'bold 15px monospace', m.logo);
   logoCache = c;
   return c;
 }
@@ -865,62 +933,64 @@ function crate(ctx: CanvasRenderingContext2D, theme: Theme, x: number, y: number
 function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, note: string, ex: MenuExtras, kind: MenuKind): void {
   const portrait = kind === 'portrait';
   const short = kind === 'short';
-  const RR = RECTS_OF[kind];
-  const X0 = portrait ? PX : LX;
+  const RR = layoutFor(kind, menu.open) as Record<RowId, Box>;
   const c = theme.colors;
   const m = theme.menu;
 
-  // Logo.
+  // The title, big: "PONG" over "ZIMULATOR", filling the left side (the top on tall screens).
   ctx.imageSmoothingEnabled = false;
-  const lg = logo(theme);
+  const lg = bigLogo(theme);
   const nowT = performance.now();
-  const le = short ? 0 : menu.enterAmount(nowT, 0);
+  const le = menu.enterAmount(nowT, 0);
+  const area = portrait ? { x: PX, y: 40, w: PW, h: 230 } : short ? { x: LX, y: 24, w: LW, h: 290 } : { x: LX - 8, y: 60, w: LW + 16, h: 280 };
+  const ls = Math.max(1, Math.floor(Math.min(area.w / lg.width, area.h / lg.height)));
+  const lx = area.x + Math.round((area.w - lg.width * ls) / 2);
+  const ly = area.y + Math.round((area.h - lg.height * ls) / 2);
   ctx.save();
   ctx.globalAlpha = le;
-  ctx.drawImage(lg, X0 - 4, 34 - (1 - le) * 20, lg.width * 4, lg.height * 4);
+  ctx.drawImage(lg, lx, ly - (1 - le) * 20, lg.width * ls, lg.height * ls);
   ctx.restore();
-  // Every few seconds a band of light sweeps across the logo.
+  // Every few seconds a band of light sweeps across the title.
   const sweep = (nowT % 5200) / 900;
-  if (sweep < 1 && le >= 1 && !short) {
-    const sc = logoShine(lg, sweep);
-    ctx.drawImage(sc, X0 - 4, 34, lg.width * 4, lg.height * 4);
-  }
+  if (sweep < 1 && le >= 1) ctx.drawImage(logoShine(lg, sweep), lx, ly, lg.width * ls, lg.height * ls);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
 
-  const heading = (text: string, x: number, y: number) => drawPixelType(ctx, text, x, y + 2, 2, INK.teal);
-  // Panels: the game's pixel frame (ink outline, notched corners, gold inner edge, corner studs), fitted around each group.
+  // Each group: a pixel frame round its heading (and its rows, when open).
+  const openAmt = menu.openAmount(nowT);
   GROUPS.forEach((g, gi) => {
-    const rs = g.ids.map((id) => RR[id]);
-    const x0 = Math.min(...rs.map((r) => r.x));
-    const y0 = Math.min(...rs.map((r) => r.y));
-    const x1 = Math.max(...rs.map((r) => r.x + r.w));
-    const y1 = Math.max(...rs.map((r) => r.y + r.h));
-    const e = menu.enterAmount(nowT, 60 + gi * 70);
+    const hb = RR[g.id];
+    const ids = menu.open === g.id ? g.ids : [];
+    const last = ids.length ? RR[ids[ids.length - 1]] : hb;
+    const bottom = ids.length ? hb.y + hb.h + (last.y + last.h + 8 - hb.y - hb.h) * openAmt : hb.y + hb.h;
+    const e = menu.enterAmount(nowT, 60 + gi * 60);
     if (e <= 0) return;
     ctx.save();
     ctx.globalAlpha = e;
-    ctx.translate(0, (1 - e) * 18);
-    pixelFrame(ctx, x0 - 16, y0 - 40, x1 - x0 + 32, y1 - y0 + 56, { edge: c.uiEdge, fill: m.panel, accent: m.accent, ink: c.ink });
-    // The heading, then a gold rule under it (clear of the letters), drawn in as the panel arrives.
-    heading(g.title, x0 + 2, y0 - 25);
-    ctx.fillStyle = m.accent;
-    ctx.fillRect(x0 - 4, y0 - 10, (x1 - x0 + 8) * e, 2);
-    ctx.fillStyle = 'rgba(255, 209, 102, 0.3)';
-    ctx.fillRect(x0 - 4, y0 - 8, (x1 - x0 + 8) * e, 1);
+    ctx.translate((1 - e) * 24, 0);
+    pixelFrame(ctx, hb.x, hb.y, hb.w, bottom - hb.y + 4, { edge: menu.open === g.id ? m.accent : c.uiEdge, fill: m.panel, accent: m.accent, ink: c.ink });
+    if (ids.length) {
+      ctx.fillStyle = m.accent;
+      ctx.fillRect(hb.x + 12, hb.y + hb.h - 2, (hb.w - 24) * openAmt, 2);
+    }
     ctx.restore();
   });
-  /** A row's entrance (after its panel), as alpha and a slide. */
+  /** A row's entrance (after its group), as alpha and a slide. */
   const rowIn = (id: RowId) => {
-    const gi = groupOf(id);
-    const k = gi < 0 ? 0 : GROUPS[gi].ids.indexOf(id);
-    return menu.enterAmount(nowT, gi < 0 ? 40 : 110 + gi * 70 + k * 28);
+    const gid = groupOfRow(id);
+    const gi = gid ? GROUP_IDS.indexOf(gid) : -1;
+    if (gid && !isGroup(id)) {
+      // Rows of a group that just opened fade in one after another.
+      const k = GROUPS[gi].ids.indexOf(id);
+      return Math.min(menu.enterAmount(nowT, 110 + gi * 60 + k * 28), Math.max(0, Math.min(1, menu.openAmount(nowT - k * 25))));
+    }
+    return menu.enterAmount(nowT, gi < 0 ? 40 : 60 + gi * 60);
   };
   const enterRow = (id: RowId): boolean => {
     const e = rowIn(id);
     if (e <= 0) return false;
     ctx.globalAlpha = e;
-    ctx.translate((1 - e) * -14, 0);
+    ctx.translate((1 - e) * (isGroup(id) ? 24 : -14), 0);
     return true;
   };
 
@@ -953,7 +1023,7 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
   };
   // Every row's own box first; then the gold highlight glides over to the selected row.
   for (const row of rows) {
-    if (row.id === 'collection' || row === curRow) continue;
+    if (row.id === 'collection' || row.header || row === curRow) continue;
     const play = row.id === 'quick' || row.id === 'draft' || row.id === 'online';
     ctx.save();
     if (enterRow(row.id)) rowBox(RR[row.id], play ? m.accent : c.uiEdge, play ? m.rowPlay : m.row);
@@ -1144,6 +1214,13 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
 
   function drawRowText(row: MenuRow, r: { x: number; y: number; w: number; h: number }, on: boolean, play: boolean): void {
     const mid = r.y + r.h / 2;
+    if (row.header) {
+      // A group heading: its name big, a chevron, and (closed) a one-line summary.
+      const title = row.id === 'gPlay' ? INK.gold : INK.teal;
+      const tw = drawPixelType(ctx, `${row.open ? '▼' : '▶'} ${row.label}`, r.x + 14, mid + 1, short ? 2 : 3, on ? INK.dark : title);
+      if (!row.open && row.value) pxText(ctx, row.value, r.x + r.w - 16, mid + 1, 1, on ? INK.dark : INK.dim, 'right', r.w - tw - 40);
+      return;
+    }
     const label = on ? INK.dark : INK.dim;
     const value = on ? INK.dark : INK.cream;
     const dimmed = !!row.dim && !on;
@@ -1157,7 +1234,7 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
         pxText(ctx, row.label, r.x + 14, r.y + 15, 2, label);
         pxText(ctx, ex.cupLine ?? '', r.x + 14, r.y + 33, 1, on ? INK.dark : INK.dim, 'left', 190);
         const vw = pxText(ctx, `${row.value} ▶`, right, r.y + 15, 2, value, 'right', 200);
-        pxText(ctx, menu.optionValue('spot'), right, r.y + 33, 1, on ? INK.dark : INK.dim, 'right', 200);
+        pxText(ctx, `${menu.optionValue('setting')} · ${menu.optionValue('spot')}`, right, r.y + 33, 1, on ? INK.dark : INK.dim, 'right', 200);
         menu.valueZones.set(row.id, { cx: right - vw / 2, l: right - vw, r: right });
         if (ex.tableArt) {
           const aw = 70;
@@ -1253,11 +1330,11 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
 
   function drawNotes(): void {
   if (short) {
-    if (note) pxText(ctx, note, LX, 432, 1, INK.gold, 'left', LW);
+    if (note) pxText(ctx, note, LX, 386, 1, INK.gold, 'left', LW);
     return;
   }
   if (portrait) {
-    pxText(ctx, note || 'Tap a row to choose.', PX, 1246, 1, INK.dim, 'left', PW);
+    pxText(ctx, note || 'Tap a heading to open it.', PX, 985, 1, INK.dim, 'left', PW);
     return;
   }
   // Controls legend.
@@ -1269,7 +1346,7 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
   x += pxText(ctx, 'Team B', x, y + 11, 2, { ...INK.teal, top: '#dbe8ff', bottom: c.teamB }) + 8;
   for (const k of ['←', '↑', '↓', '→']) x += keyCap(ctx, theme, x, y, k);
   x += keyCap(ctx, theme, x, y, 'ENTER') + 22;
-  pxText(ctx, 'M sound · F full screen', x, y + 11, 1, INK.dim, 'left', RR.mobile.x - 12 - x);
+  pxText(ctx, 'M sound · F full screen', x, y + 11, 1, INK.dim, 'left', MENU_W - 40 - x);
   if (note) pxText(ctx, note, LX, 604, 2, INK.gold, 'left', MENU_W - LX * 2);
   }
 }
@@ -1619,7 +1696,7 @@ export const HELP: [string, string][] = [
   ['Modes', '2v2 head-to-head (split screen gives each team its own camera), or 2v2 same team vs the CPU (WASD = left teammate, arrows = right). 1v1: one player a side makes every hit and serves from alternating halves. Custom line-up: in Players, set each spot to P1 (WASD), P2 (arrows) or the CPU, in any mix (a CPU partner, three CPUs, or CPUs only to watch). 2v2 with a CPU partner: you and a CPU teammate against two CPUs.'],
   ['Settings', 'Sound volume (M mutes at any time), how fast the aim marker moves, full screen (F), and Back up / restore. Also on the pause card.'],
   ['Table', 'Table & cups opens a screen with four tabs: the table design, the cups (clear, red or blue party cup, wine glass), the drink, and where in the basement the table stands. Cups and drink only change how your screen looks.'],
-  ['Moon', 'Table & cups → Spot → On the moon takes the table to the lunar surface: everyone plays in a spacesuit, and the ball has the moon\u2019s gravity (a sixth of Earth\u2019s), so it floats higher and slower on the same arcs. Works online too: pick it as the Spot when you challenge someone.'],
+  ['Moon', 'Table & cups → Setting → Moon takes the table to the lunar surface: everyone plays in a spacesuit, and the ball has the moon\u2019s gravity (a sixth of Earth\u2019s), so it floats higher and slower on the same arcs. Settings are where the table is set up (Zetement, the basement, or the Moon), each with its own spots. Works online too: pick it as the Setting when you challenge someone.'],
   ['Mobile', 'Mobile mode (the switch at the bottom of the home screen, or Settings) gives touch controls: drag the AIM pad to move the marker, tap HIT as the rings meet, and keep dragging as you hit for spin. It offers the modes one person can play on one device: 1v1 vs CPU and 2v2 with a CPU partner, plus Draft and Online matches. Auto turns it on for phones and tablets; Settings can put the aim pad on the right for left-handed play.'],
   ['Rules', 'Mode and CPU level (Noob to Master) open lists of every choice. More rules holds the cup formation, single game or best of 3, the view and ski collision.'],
   ['Scores', 'The corner panels show each team\u2019s rack from above: a solid cup is full, a ring filled halfway is down to half, a faint dotted outline is gone.'],

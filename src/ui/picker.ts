@@ -76,11 +76,14 @@ export interface CupLookOps {
   set: (l: CupLook) => void;
 }
 
-/** The table's spot in the basement: its choices, which is picked, and picking one. */
+/** Where the table is set up: the settings (Zetement, Moon...), and the current setting's spots. */
 export interface SpotOps {
-  labels: () => string[];
-  index: () => number;
-  set: (k: number) => void;
+  settings: () => { name: string; blurb: string }[];
+  setting: () => number;
+  setSetting: (k: number) => void;
+  spots: () => string[];
+  spot: () => number;
+  setSpot: (k: number) => void;
 }
 
 type TableTab = 'table' | 'cups' | 'drink' | 'spot';
@@ -88,7 +91,7 @@ const TABLE_TABS: [TableTab, string][] = [
   ['table', 'Table'],
   ['cups', 'Cups'],
   ['drink', 'Drink'],
-  ['spot', 'Spot'],
+  ['spot', 'Setting'],
 ];
 
 /**
@@ -147,21 +150,28 @@ export class TablePicker {
       return grid;
     }
     if (this.tab === 'spot' && this.spot) {
+      // The setting (Zetement, Moon...), then that setting's spots.
       const sp = this.spot;
-      const grid = h(
+      const settings = h(
         'div',
         { class: 'pickgrid spots' },
-        ...sp.labels().map((label, k) =>
+        ...sp.settings().map((st, k) =>
           h(
             'button',
-            { class: `pickcard spot-card${k === sp.index() ? ' on' : ''}`, onclick: () => (sp.set(k), this.show(this.current, true)) },
-            h('span', { class: 'pickname' }, label),
-            label === 'On the moon' ? h('span', { class: 'dim', style: 'font-size:11px' }, 'Low gravity · spacesuits') : h('span', { class: 'dim', style: 'font-size:11px' }, 'In the basement'),
+            { class: `pickcard spot-card${k === sp.setting() ? ' on' : ''}`, onclick: () => (sp.setSetting(k), this.show(this.current, true)) },
+            h('span', { class: 'pickname' }, st.name),
+            h('span', { class: 'dim', style: 'font-size:11px' }, st.blurb),
           ),
         ),
       );
-      gridKeys(grid);
-      return grid;
+      const spots = h(
+        'div',
+        { class: 'pickgrid spots' },
+        ...sp.spots().map((label, k) => h('button', { class: `pickcard spot-card${k === sp.spot() ? ' on' : ''}`, onclick: () => (sp.setSpot(k), this.show(this.current, true)) }, h('span', { class: 'pickname' }, label))),
+      );
+      gridKeys(settings);
+      gridKeys(spots);
+      return h('div', { class: 'col', style: 'gap:10px' }, settings, h('h2', {}, 'Spot'), spots);
     }
     const look = this.cups!.get();
     const grid =
@@ -192,7 +202,7 @@ export class TablePicker {
       line('Table', DESIGNS[current].name),
       look ? line('Cups', CUP_STYLES.find((x) => x.id === look.style)?.name ?? '') : null,
       look ? line('Drink', DRINKS.find((x) => x.id === look.drink)?.name ?? '') : null,
-      this.spot ? line('Spot', this.spot.labels()[this.spot.index()]) : null,
+      this.spot ? line('Setting', `${this.spot.settings()[this.spot.setting()].name} · ${this.spot.spots()[this.spot.spot()]}`) : null,
     );
     const tabRow = h(
       'div',

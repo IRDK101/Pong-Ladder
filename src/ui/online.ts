@@ -26,7 +26,7 @@ export interface OnlineStart {
 
 export function settingsLine(s: MatchSettings): string {
   const t = DESIGNS[s.design as TableDesign]?.name ?? 'Table';
-  const v = s.venue === 'moon' ? 'On the moon' : (VENUES[s.venue as Venue]?.spot ?? '');
+  const v = s.venue === 'moon' ? 'Moon' : `Zetement, ${(VENUES[s.venue as Venue]?.spot ?? '').toLowerCase()}`;
   const speed = `${levelOf(s.speed)} speed`;
   return `${t} · ${v} · ${s.formation === 'tree' ? 'tree (11 cups)' : 'shrub (7 cups)'} · ${speed}${s.ski ? ' · ski collision' : ''}`;
 }
@@ -353,7 +353,7 @@ export class OnlineScreen {
           'div',
           { class: 'col', style: 'gap:6px;flex:1;min-width:0' },
           term('Table', send ? select('Table', t.design, DESIGN_ORDER.map((d) => [d, DESIGNS[d].name, this.deps.tableLocked(d)]), (v) => setTerms({ design: v })) : tableName),
-          term('Spot', send ? select('Spot', t.venue, [...VENUE_ORDER.map((v): [string, string] => [v, VENUES[v].spot]), ['moon', 'On the moon (low gravity)']], (v) => setTerms({ venue: v })) : t.venue === 'moon' ? 'On the moon (low gravity)' : (VENUES[t.venue as Venue]?.spot ?? t.venue)),
+          term('Setting', send ? select('Setting', t.venue, [...VENUE_ORDER.map((v): [string, string] => [v, `Zetement · ${VENUES[v].spot}`]), ['moon', 'Moon · low gravity']], (v) => setTerms({ venue: v })) : t.venue === 'moon' ? 'Moon · low gravity' : `Zetement · ${VENUES[t.venue as Venue]?.spot ?? t.venue}`),
           term('Cups', send ? select('Cups', t.formation, [['tree', cups('tree')], ['shrub', cups('shrub')]], (v) => setTerms({ formation: v as 'tree' | 'shrub' })) : cups(t.formation)),
           term('Ski collision', send ? select('Ski collision', t.ski ? 'on' : 'off', [['off', 'Off'], ['on', 'On']], (v) => setTerms({ ski: v === 'on' })) : t.ski ? 'On' : 'Off'),
           term('Speed', speed),

@@ -42,12 +42,13 @@ describe('pre-game menu', () => {
   it('CPU level is dimmed in head-to-head; the rules summary drops View against the CPU', () => {
     const m = new Menu();
     const row = (id: string) => m.rows().find((r) => r.id === id)!;
+    m.focus('cpu');
     expect(row('cpu').dim).toBe(true);
-    expect(row('rules').value).toContain('Behind Team A');
+    expect(m.rulesLine()).toContain('Behind Team A');
     m.focus('players');
     m.move(0, 1);
     expect(row('cpu').dim).toBe(false);
-    expect(row('rules').value).not.toContain('Behind Team A');
+    expect(m.rulesLine()).not.toContain('Behind Team A');
   });
 
   it('Mode and CPU level open drop-down lists of every choice', () => {
@@ -97,6 +98,7 @@ describe('pre-game menu', () => {
     expect(m.optionValue('players')).toBe('1v1 vs CPU');
     m.move(0, -1);
     expect(m.optionValue('players')).toBe('2v2 with a CPU partner');
+    m.focus('mobile');
     expect(m.rows().find((r) => r.id === 'mobile')!.value).toBe('On');
     m.mobile = false;
     m.focus('players');
@@ -122,6 +124,7 @@ describe('pre-game menu', () => {
   it('game speed: Normal (the base physics) is the default; right is faster, left is slower', () => {
     const m = new Menu();
     const fast = m.config().physics.timeScale;
+    m.focus('speed');
     expect(m.rows().find((r) => r.id === 'speed')?.value).toBe('Normal');
     expect(fast).toBe(makeConfig().physics.timeScale);
     expect(m.config().hitting.windowScale).toBe(1);
@@ -136,26 +139,64 @@ describe('pre-game menu', () => {
     expect(m.config().physics.timeScale).toBeLessThan(fast);
   });
 
-  it('arrows move by position: down the right column, wrapping, and across columns', () => {
+  it('the home screen is the Collection card and four drop-down groups, one open at a time (Play first)', () => {
     const m = new Menu();
+    expect(m.open).toBe('gPlay');
+    expect(m.rows().map((r) => r.id)).toEqual(['collection', 'gMatch', 'gRules', 'gPlay', 'quick', 'draft', 'online', 'gMore']);
+    // Up/down walk the rows and wrap.
     m.focus('collection');
     const seen: string[] = [];
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 9; i++) {
       seen.push(m.current);
       m.move(1, 0);
     }
-    expect(seen).toEqual(['collection', 'quick', 'draft', 'online', 'characters', 'account', 'leaderboard', 'help', 'settings', 'collection']);
-    const actions = seen.slice(0, 9).map((id) => (m.focus(id as never), m.activate()));
-    expect(actions).toEqual(['collection', 'quick', 'draft', 'online', 'characters', 'account', 'leaderboard', 'help', 'settings']);
-    // Left from Quick match hops to the left column, which runs down to the rules.
-    m.focus('quick');
+    expect(seen).toEqual(['collection', 'gMatch', 'gRules', 'gPlay', 'quick', 'draft', 'online', 'gMore', 'collection']);
+    // A heading opens its group (closing the others); activating the open one closes it.
+    m.focus('gMore');
+    expect(m.activate()).toBeNull();
+    expect(m.open).toBe('gMore');
+    expect(m.rows().map((r) => r.id)).toEqual(['collection', 'gMatch', 'gRules', 'gPlay', 'gMore', 'characters', 'account', 'leaderboard', 'help', 'settings', 'mobile']);
+    expect(m.current).toBe('gMore');
+    m.activate();
+    expect(m.open).toBeNull();
+    // Right opens a heading's group, left closes it.
+    m.focus('gRules');
+    m.move(0, 1);
+    expect(m.open).toBe('gRules');
     m.move(0, -1);
-    expect(['players', 'cpu']).toContain(m.current);
-    m.focus('table');
-    m.move(1, 0);
-    expect(m.current).toBe('speed');
-    m.move(1, 0);
-    expect(m.current).toBe('rules');
+    expect(m.open).toBeNull();
+    // Rows still run their actions; focusing a hidden row opens its group.
+    const acts = ['characters', 'account', 'leaderboard', 'help', 'settings'].map((id) => (m.focus(id as never), m.activate()));
+    expect(acts).toEqual(['characters', 'account', 'leaderboard', 'help', 'settings']);
+    expect(m.open).toBe('gMore');
+    // Closed groups show a summary.
+    expect(m.rows().find((r) => r.id === 'gMatch')!.value).toBe('2v2 head-to-head');
+    // The open group is saved with the settings.
+    const saved = m.snapshot();
+    const n = new Menu();
+    n.restore(saved);
+    expect(n.open).toBe('gMore');
+  });
+
+  it('settings: Zetement (three basement spots) or the Moon (its own spots, lunar gravity); old saves carry over', () => {
+    const m = new Menu();
+    expect(m.optionValue('setting')).toBe('Zetement');
+    expect(m.settingSpots()).toEqual(['Middle of the room', 'By the doors', 'By the bar']);
+    m.setSettingSpot(2);
+    expect(m.config()).toMatchObject({ venue: 'chain', moon: false });
+    m.setOption('setting', 1);
+    expect(m.settingSpots()).toEqual(['Landing site']);
+    expect(m.settingSpot()).toBe(0);
+    expect(m.config()).toMatchObject({ moon: true, venue: 'saints' });
+    expect(m.config().physics.gravity).toBeCloseTo(1.62);
+    // Back to Zetement: the first basement spot again (the moon's spot isn't a basement one).
+    m.setOption('setting', 0);
+    expect(m.config().moon).toBe(false);
+    expect(m.config().physics.gravity).toBeCloseTo(9.81);
+    // A save from before settings, when the moon was a spot.
+    const n = new Menu();
+    n.restore({ spot: 'On the moon' });
+    expect(n.config().moon).toBe(true);
   });
 
   it('the Table & cups row opens the table screen, which sets the design and the spot', () => {
@@ -271,12 +312,14 @@ describe('local storage and backups', () => {
 describe('clicking a setting', () => {
   it('a click on Mode opens its list; the Speed bar picks the notch under the pointer', () => {
     const m = new Menu();
+    m.focus('players');
     const f = m.rows().findIndex((r) => r.id === 'players');
     expect(m.click(f, 400)).toBeNull();
     expect(m.dropdown?.id).toBe('players');
     m.click(f, 400);
     expect(m.dropdown).toBeNull();
     // The Speed bar: a click picks the notch under the pointer, from Relaxed at the left end to Masters at the right.
+    m.focus('speed');
     const i = m.rows().findIndex((r) => r.id === 'speed');
     const bar = speedTrack(rowRect('speed'));
     expect(m.click(i, bar.x0)).toBeNull();
@@ -286,6 +329,7 @@ describe('clicking a setting', () => {
     m.click(i, (bar.x0 + bar.x1) / 2);
     expect(m.rows()[i].value).toBe('Normal');
     // The Table & cups row opens its screen wherever it's clicked.
+    m.focus('table');
     const t = m.rows().findIndex((r) => r.id === 'table');
     expect(m.click(t, 490)).toBe('pickTable');
     expect(m.click(t, 100)).toBe('pickTable');

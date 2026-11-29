@@ -17,7 +17,7 @@ import { makeView } from './render/renderer';
 import { mobileLayout, renderHud, setHudLeftHanded, setTouchHud } from './render/hud';
 import { setCameraZoom } from './render/camera';
 import { RulesScreen } from './ui/rules';
-import { HELP, speedStepOf, Menu, drawEndScreen, drawHelp, drawMenu, menuLayout, rowRect, type MenuAction, type MenuExtras, type MenuKind } from './ui/menu';
+import { HELP, SETTINGS, speedStepOf, Menu, drawEndScreen, drawHelp, drawMenu, menuLayout, rowRect, type MenuAction, type MenuExtras, type MenuKind } from './ui/menu';
 import { playerLevel } from './progress/unlocks';
 import { characterSprite } from './core/sprite';
 import { AppStore, memoryStore, newMatchRecord, type KeyValueStore, type MatchRecord } from './data/storage';
@@ -751,7 +751,14 @@ const tablePicker = new TablePicker(
       kv.setItem(CUP_LOOK_KEY, JSON.stringify(cupLook()));
     },
   },
-  { labels: () => menu.optionLabels('spot'), index: () => menu.optionIndex('spot'), set: (k) => menu.setOption('spot', k) },
+  {
+    settings: () => SETTINGS,
+    setting: () => menu.optionIndex('setting'),
+    setSetting: (k) => menu.setOption('setting', k),
+    spots: () => menu.settingSpots(),
+    spot: () => menu.settingSpot(),
+    setSpot: (k) => menu.setSettingSpot(k),
+  },
 );
 const characterPicker = new CharacterPicker(overlay, () => menu.config(baseCfg), account, selection, saveSelection, () => toMenu());
 

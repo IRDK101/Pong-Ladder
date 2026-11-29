@@ -1313,3 +1313,27 @@ reflection), an antenna, a chest control box with lights, team-colored
 shoulder, name-tag and knee stripes, puffy arms with gray gloves, a belt,
 moon boots, and the paddle still in hand. From behind: the back of the helmet
 and a life-support pack with vents and two tanks.
+
+## Version 2.15
+
+**Settings.** Where the table is set up is now a Setting, each with its own
+spots: Zetement (the basement: Middle of the room, By the doors, By the bar)
+and Moon (Landing site; lunar gravity and spacesuits). The Table & cups
+screen's Setting tab shows the settings, then the current setting's spots;
+the Spot choice only ever holds a spot of the current setting (`SETTINGS` in
+ui/menu.ts lists them, ready for more). Saves from before, where the moon was
+a spot, come back as the Moon setting. Online terms show "Zetement · <spot>"
+or "Moon".
+
+**Home screen.** The title is big on the left ("PONG" over "ZIMULATOR",
+scaled to fill the space, still with its light sweep) with the Collection
+card under it. On the right, the four groups are drop-down headings: Match
+(mode, CPU level, players, table & cups), House rules (speed, more rules),
+Play (quick, draft, online) and More (characters, profile, leaderboard, how
+to play, settings, mobile mode). One is open at a time; Play starts open, and
+the open group is saved with the settings. A closed heading shows a one-line
+summary (e.g. "1v1 vs CPU · Medium"). Click or tap a heading, or use the hit
+key, to open or close it; right/left on a heading open/close it; up/down walk
+the rows in one column. Focusing a row in a closed group opens that group.
+Tall screens stack title, Collection and the groups; short landscape screens
+(phones) get a smaller title and a one-line Collection row.
