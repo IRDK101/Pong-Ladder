@@ -1355,3 +1355,12 @@ frame's top edge, the loot crate (bouncing when a box waits, with a count
 badge), the level in big pixel digits, a 16-block segmented XP bar with the
 numbers beside it, and one line on what's waiting. It sits right under the
 title at the title's width.
+
+## Version 2.17
+
+The title and the Collection card are centered as one block in the left half
+of the screen (vertically and across). The groups on the right are bigger
+still (74 px headings with 4x pixel titles and 5x icons, rows 30% bigger than
+the base sizes, 3x labels on action rows, 4x play buttons) and sit closer
+together (at most 12 px apart), using nearly the full height of the screen.
+The "M sound · F full screen" note left the key legend to make room.

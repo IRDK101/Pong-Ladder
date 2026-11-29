@@ -218,15 +218,15 @@ function layoutFor(kind: MenuKind, open: GroupId | null): Partial<Record<RowId, 
   const out: Partial<Record<RowId, Box>> = {};
   // The groups fill their column top to bottom: tall headings, bigger rows, and whatever room is
   // left shared out evenly between the groups.
-  const col = kind === 'portrait' ? { x: PX, w: PW, top: 400, bottom: 975 } : kind === 'short' ? { x: 590, w: 500, top: 12, bottom: 426 } : { x: 590, w: 500, top: 34, bottom: 604 };
-  out.collection = kind === 'portrait' ? { x: PX + 40, y: 300, w: PW - 80, h: 74 } : kind === 'short' ? { x: LX, y: 340, w: LW, h: 30 } : { x: LX - 2, y: 352, w: LW + 4, h: 82 };
-  const HH = kind === 'short' ? 46 : kind === 'portrait' ? 58 : 66;
-  const grow = kind === 'short' ? 1 : 1.18;
+  const col = kind === 'portrait' ? { x: PX, w: PW, top: 400, bottom: 975 } : kind === 'short' ? { x: 584, w: 512, top: 8, bottom: 430 } : { x: 584, w: 512, top: 14, bottom: 648 };
+  out.collection = kind === 'portrait' ? { x: PX + 40, y: 300, w: PW - 80, h: 74 } : kind === 'short' ? { x: LX, y: 340, w: LW, h: 30 } : { x: 53, y: 408, w: 474, h: 82 };
+  const HH = kind === 'short' ? 50 : kind === 'portrait' ? 60 : 74;
+  const grow = kind === 'short' ? 1.05 : 1.3;
   const rowH = (id: RowId) => Math.round((ROW_H[id] ?? 30) * grow) + (kind === 'short' && (ROW_H[id] ?? 30) < 32 ? 2 : 0);
   const heights = GROUPS.map((g) => HH + (g.id === open ? 6 + g.ids.reduce((a, id) => a + rowH(id) + 6, 0) + 6 : 0));
   const total = heights.reduce((a, b) => a + b, 0);
   const room = col.bottom - col.top - total;
-  const gap = Math.max(8, Math.min(kind === 'short' ? 22 : 40, room / (GROUPS.length - 1)));
+  const gap = Math.max(6, Math.min(kind === 'short' ? 10 : 12, room / (GROUPS.length - 1)));
   let y = col.top + Math.max(0, (room - gap * (GROUPS.length - 1)) / 2);
   GROUPS.forEach((g, gi) => {
     out[g.id] = { x: col.x, y, w: col.w, h: HH };
@@ -957,7 +957,7 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
   const lg = bigLogo(theme);
   const nowT = performance.now();
   const le = menu.enterAmount(nowT, 0);
-  const area = portrait ? { x: PX, y: 40, w: PW, h: 230 } : short ? { x: LX, y: 24, w: LW, h: 290 } : { x: LX - 8, y: 60, w: LW + 16, h: 280 };
+  const area = portrait ? { x: PX, y: 40, w: PW, h: 230 } : short ? { x: LX, y: 40, w: LW, h: 270 } : { x: 47, y: 130, w: 486, h: 250 };
   const ls = Math.max(1, Math.floor(Math.min(area.w / lg.width, area.h / lg.height)));
   const lx = area.x + Math.round((area.w - lg.width * ls) / 2);
   const ly = area.y + Math.round((area.h - lg.height * ls) / 2);
@@ -1242,7 +1242,7 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
       // A group heading: its icon in a dark badge, its name big, a chevron, and (closed) a summary line under the name.
       const look = GROUP_LOOK[row.id as GroupId];
       const ink = on ? INK.dark : INK[look.ink];
-      const u = short ? 3 : 4;
+      const u = short ? 3 : 5;
       const bs = 8 * u + 8;
       const bx = r.x + 18;
       const by = Math.round(mid - bs / 2);
@@ -1253,10 +1253,10 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
       ctx.fillStyle = on ? '#2a1c08' : look.color;
       look.icon.forEach((line, iy) => [...line].forEach((ch, ix) => ch === '#' && ctx.fillRect(bx + 4 + ix * u, by + 4 + iy * u, u, u)));
       const tx = bx + bs + 14;
-      const scale = short ? 2 : 3;
+      const scale = short ? 3 : 4;
       const summary = !row.open && row.value;
-      drawPixelType(ctx, row.label, tx, summary ? mid - (short ? 6 : 8) : mid + 1, scale, ink);
-      if (summary) pxText(ctx, row.value!, tx + 2, mid + (short ? 10 : 15), 1, on ? INK.dark : INK.dim, 'left', r.w - (tx - r.x) - 60);
+      drawPixelType(ctx, row.label, tx, summary ? mid - (short ? 7 : 10) : mid + 1, scale, ink);
+      if (summary) pxText(ctx, row.value!, tx + 2, mid + (short ? 13 : 19), 1, on ? INK.dark : INK.dim, 'left', r.w - (tx - r.x) - 60);
       // The chevron on the right, in the group's color.
       pxText(ctx, row.open ? '▼' : '▶', r.x + r.w - 22, mid + 1, short ? 2 : 3, ink, 'right');
       return;
@@ -1288,7 +1288,7 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
       }
       if (row.id === 'mobile') {
         // A compact switch: the words on the left, ON / OFF in a little lit box on the right.
-        pxText(ctx, row.label, r.x + 10, mid, r.w > 300 ? 2 : 1, on ? INK.dark : INK.cream);
+        pxText(ctx, row.label, r.x + 16, mid, r.w > 300 ? (short ? 2 : 3) : 1, on ? INK.dark : INK.cream);
         const v = menu.mobile ? 'ON' : 'OFF';
         const bw = 44;
         const bx = r.x + r.w - bw - 6;
@@ -1347,12 +1347,12 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
       }
       ctx.restore();
     } else {
-      if (play) drawPixelType(ctx, `${on ? '▶ ' : ''}${row.label.toUpperCase()}`, r.x + 16, mid, 3, on ? INK.dark : row.id === 'draft' ? INK.teal : row.id === 'online' ? INK.coral : INK.gold);
-      else pxText(ctx, `${on ? '▶ ' : ''}${row.label}`, r.x + 16, mid, 2, on ? INK.dark : INK.cream, 'left', r.w * 0.55);
+      if (play) drawPixelType(ctx, `${on ? '▶ ' : ''}${row.label.toUpperCase()}`, r.x + 16, mid, short ? 3 : 4, on ? INK.dark : row.id === 'draft' ? INK.teal : row.id === 'online' ? INK.coral : INK.gold);
+      else pxText(ctx, `${on ? '▶ ' : ''}${row.label}`, r.x + 16, mid, short ? 2 : 3, on ? INK.dark : INK.cream, 'left', r.w * 0.6);
       const hint = on ? INK.dark : INK.dim;
       const oi = row.id === 'online' ? menu.onlineInfo() : null;
       if (oi?.challenges) badge(ctx, theme, r.x + r.w - 80, mid + 1, oi.challenges === 1 ? 'CHALLENGE!' : `${oi.challenges} CHALLENGES`);
-      else if (oi) pxText(ctx, oi.hint, r.x + r.w - 14, mid, 1, hint, 'right', r.w * 0.4);
+      else if (oi) pxText(ctx, oi.hint, r.x + r.w - 14, mid, 1, hint, 'right', r.w * 0.28);
       if (row.id === 'leaderboard') pxText(ctx, menu.leaderboardHint(), r.x + r.w - 14, mid, 1, hint, 'right', r.w * 0.4);
       if (row.id === 'characters') {
         if (ex.newRewards) badge(ctx, theme, r.x + r.w - 70, mid + 1, `${ex.newRewards} NEW REWARD${ex.newRewards === 1 ? '' : 'S'}`);
@@ -1386,7 +1386,6 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
   x += pxText(ctx, 'Team B', x, y + 11, 2, { ...INK.teal, top: '#dbe8ff', bottom: c.teamB }) + 8;
   for (const k of ['←', '↑', '↓', '→']) x += keyCap(ctx, theme, x, y, k);
   x += keyCap(ctx, theme, x, y, 'ENTER') + 22;
-  pxText(ctx, 'M sound · F full screen', x, y + 11, 1, INK.dim, 'left', MENU_W - 40 - x);
   if (note) pxText(ctx, note, LX, 604, 2, INK.gold, 'left', MENU_W - LX * 2);
   }
 }
