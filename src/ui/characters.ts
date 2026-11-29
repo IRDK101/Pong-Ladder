@@ -249,7 +249,7 @@ export class CharactersScreen {
   }
 
   /** Open the editor on any character with custom save / cancel (the moderator uses it to fix a submission before approving). */
-  editWith(c: Character, save: (c: Character) => void, cancel: () => void, remove: (() => void) | null = null): void {
+  editWith(c: Character, save: (c: Character) => void, cancel: () => void, remove: (() => void) | null = null, statsLocked?: string): void {
     new CharacterEditor(this.overlay, structuredClone(c), {
       save: (done) => {
         done.updatedAt = new Date().toISOString();
@@ -257,6 +257,7 @@ export class CharactersScreen {
       },
       cancel,
       remove,
+      statsLocked,
     }).render();
   }
 
@@ -359,7 +360,7 @@ class CharacterEditor {
   constructor(
     private overlay: Overlay,
     private c: Character,
-    private actions: { save: (c: Character) => void; cancel: () => void; remove: (() => void) | null },
+    private actions: { save: (c: Character) => void; cancel: () => void; remove: (() => void) | null; statsLocked?: string },
   ) {
     this.mode = c.sprite.pixels ? 'draw' : 'parts';
     this.existing = !!actions.remove;
@@ -449,6 +450,8 @@ class CharacterEditor {
 
   private statsPanel(): HTMLElement {
     const c = this.c;
+    // Some characters' stats are set elsewhere (a career's grow with its levels): show them, locked.
+    if (this.actions.statsLocked) return h('div', { class: 'box', style: 'display:flex;flex-direction:column;gap:8px' }, h('h2', {}, 'Stats'), h('p', { class: 'dim' }, this.actions.statsLocked), statBars(c.stats));
     return h(
       'div',
       { class: 'box', style: 'display:flex;flex-direction:column;gap:8px' },

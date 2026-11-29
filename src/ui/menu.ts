@@ -126,8 +126,8 @@ const cpu = (d: GameConfig['players']['cpu']) => (cfg: GameConfig) => {
 export type OptionId = 'players' | 'cpu' | 'view' | 'table' | 'setting' | 'spot' | 'formation' | 'match' | 'speed' | 'ski';
 /** Home-screen rows. Spot, Cups, Match, View and Ski collision are set on the Table and House rules screens. */
 /** The four home-screen groups (each a drop-down heading). */
-export type GroupId = 'gMatch' | 'gPlay' | 'gMore';
-export type RowId = GroupId | 'players' | 'cpu' | 'table' | 'speed' | 'rules' | 'mobile' | 'playingAs' | 'collection' | 'quick' | 'draft' | 'online' | 'characters' | 'account' | 'leaderboard' | 'help' | 'settings';
+export type GroupId = 'gCareer' | 'gMatch' | 'gPlay' | 'gMore';
+export type RowId = GroupId | 'careerToggle' | 'cNext' | 'cLadder' | 'cPlayer' | 'players' | 'cpu' | 'table' | 'speed' | 'rules' | 'mobile' | 'playingAs' | 'collection' | 'quick' | 'draft' | 'online' | 'characters' | 'account' | 'leaderboard' | 'help' | 'settings';
 /** Rows that open a drop-down list of their values. */
 export type DropId = 'players' | 'cpu';
 
@@ -161,7 +161,7 @@ const SETTING_ROW = CHOICES.findIndex((c) => c.id === 'setting');
 const SPOT_ROW = CHOICES.findIndex((c) => c.id === 'spot');
 const choiceIndex = (id: RowId | OptionId) => CHOICES.findIndex((c) => c.id === id);
 
-export type MenuAction = 'draft' | 'quick' | 'online' | 'leaderboard' | 'pickTable' | 'pickCharacters' | 'rules' | 'toggleMobile' | 'collection' | 'characters' | 'account' | 'help' | 'settings' | 'backup' | null;
+export type MenuAction = 'draft' | 'quick' | 'online' | 'leaderboard' | 'pickTable' | 'pickCharacters' | 'rules' | 'toggleMobile' | 'careerToggle' | 'careerNext' | 'careerLadder' | 'careerPlayer' | 'collection' | 'characters' | 'account' | 'help' | 'settings' | 'backup' | null;
 
 export interface MenuRow {
   id: RowId;
@@ -198,16 +198,26 @@ type Box = { x: number; y: number; w: number; h: number };
 export type MenuKind = 'wide' | 'portrait' | 'short';
 const kindOf = (k: MenuKind | boolean | undefined): MenuKind => (k === true ? 'portrait' : k === false || k === undefined ? 'wide' : k);
 
-const GROUPS: { id: GroupId; title: string; ids: RowId[] }[] = [
+type Group = { id: GroupId; title: string; ids: RowId[] };
+/** Free play and online: the match settings, the ways to play, and the rest. */
+const FREE_GROUPS: Group[] = [
   { id: 'gMatch', title: 'MATCH', ids: ['players', 'cpu', 'playingAs', 'table', 'speed', 'rules'] },
   { id: 'gPlay', title: 'PLAY', ids: ['quick', 'draft', 'online'] },
   { id: 'gMore', title: 'MORE', ids: ['characters', 'account', 'leaderboard', 'help', 'settings', 'mobile'] },
 ];
-const GROUP_IDS = GROUPS.map((g) => g.id);
+/** Road to Masters: the career, the table it's played on, and the rest. */
+const CAREER_GROUPS: Group[] = [
+  { id: 'gCareer', title: 'CAREER', ids: ['cNext', 'cLadder', 'cPlayer'] },
+  { id: 'gMatch', title: 'MATCH', ids: ['table', 'speed'] },
+  { id: 'gMore', title: 'MORE', ids: ['account', 'leaderboard', 'help', 'settings', 'mobile'] },
+];
+/** The groups on screen now (one menu per page, like openGroup). */
+let GROUPS: Group[] = FREE_GROUPS;
+const GROUP_IDS: GroupId[] = ['gCareer', 'gMatch', 'gPlay', 'gMore'];
 const isGroup = (id: RowId): id is GroupId => (GROUP_IDS as RowId[]).includes(id);
 
 /** Row heights (design pixels). */
-const ROW_H: Partial<Record<RowId, number>> = { players: 30, cpu: 30, playingAs: 46, table: 46, speed: 46, rules: 42, quick: 44, draft: 44, online: 44, characters: 28, account: 28, leaderboard: 28, help: 28, settings: 28, mobile: 30 };
+const ROW_H: Partial<Record<RowId, number>> = { cNext: 48, cLadder: 36, cPlayer: 36, players: 30, cpu: 30, playingAs: 46, table: 46, speed: 46, rules: 42, quick: 44, draft: 44, online: 44, characters: 28, account: 28, leaderboard: 28, help: 28, settings: 28, mobile: 30 };
 
 /** The open group, shared by the layout (one menu per page). */
 let openGroup: GroupId | null = 'gPlay';
@@ -217,8 +227,11 @@ function layoutFor(kind: MenuKind, open: GroupId | null): Partial<Record<RowId, 
   const out: Partial<Record<RowId, Box>> = {};
   // The groups fill their column top to bottom: tall headings, bigger rows, and whatever room is
   // left shared out evenly between the groups.
-  const col = kind === 'portrait' ? { x: PX, w: PW, top: 400, bottom: 975 } : kind === 'short' ? { x: 584, w: 512, top: 8, bottom: 430 } : { x: 584, w: 512, top: 14, bottom: 648 };
-  out.collection = kind === 'portrait' ? { x: PX + 40, y: 300, w: PW - 80, h: 74 } : kind === 'short' ? { x: LX, y: 340, w: LW, h: 30 } : { x: 53, y: 418, w: 474, h: 82 };
+  const col = kind === 'portrait' ? { x: PX, w: PW, top: 432, bottom: 975 } : kind === 'short' ? { x: 584, w: 512, top: 8, bottom: 430 } : { x: 584, w: 512, top: 14, bottom: 648 };
+  // Career mode adds the gold subtitle under the title, so the left block sits a little higher then.
+  const car = GROUPS === CAREER_GROUPS;
+  out.careerToggle = kind === 'portrait' ? { x: PX + 40, y: 288, w: PW - 80, h: 40 } : kind === 'short' ? { x: LX, y: car ? 276 : 270, w: LW, h: 32 } : { x: 53, y: car ? 386 : 372, w: 474, h: 46 };
+  out.collection = kind === 'portrait' ? { x: PX + 40, y: 340, w: PW - 80, h: 72 } : kind === 'short' ? { x: LX, y: car ? 318 : 312, w: LW, h: 30 } : { x: 53, y: car ? 450 : 436, w: 474, h: 82 };
   const HH = kind === 'short' ? 58 : kind === 'portrait' ? 76 : 96;
   const gap = kind === 'short' ? 8 : 10;
   // The open group's rows grow to fill whatever height is left (within limits).
@@ -251,6 +264,29 @@ function layoutFor(kind: MenuKind, open: GroupId | null): Partial<Record<RowId, 
  * Letters pick colors from ICON_PALETTE ('m' / 'M' are the group's own color, light and dark).
  */
 const GROUP_LOOK: Record<GroupId, { ink: keyof typeof INK; color: string; icon: string[] }> = {
+  // Road to Masters: a gold trophy.
+  gCareer: {
+    ink: 'gold',
+    color: '#ffb84d',
+    icon: [
+      '..kkkkkkkkkkkk..',
+      'kkkhyyyyyyyyYkkk',
+      'kykkhyyyyyyYkkYk',
+      'ky.khyyyyyyYk.Yk',
+      'kyk.khyyyyYk.kYk',
+      '.kyykhyyyyYkYYk.',
+      '..kkkkhyyYkkkk..',
+      '......khyYk.....',
+      '.......kYk......',
+      '.......kyk......',
+      '......kyyYk.....',
+      '.....kkkkkkk....',
+      '....khyyyyyYk...',
+      '....kYYYYYYYk...',
+      '....kkkkkkkkk...',
+      '................',
+    ],
+  },
   // A red party cup with a ball dropping in.
   gMatch: {
     ink: 'teal',
@@ -321,7 +357,7 @@ const GROUP_LOOK: Record<GroupId, { ink: keyof typeof INK; color: string; icon: 
     ],
   },
 };
-const ICON_PALETTE: Record<string, string> = { k: '#1a1006', r: '#e0453a', R: '#a32a25', g: '#ff9a8c', w: '#f4f1e8', W: '#fffdf6', b: '#d09a5c', B: '#9a6a36' };
+const ICON_PALETTE: Record<string, string> = { y: '#ffd166', Y: '#c8902a', h: '#fff1b8', k: '#1a1006', r: '#e0453a', R: '#a32a25', g: '#ff9a8c', w: '#f4f1e8', W: '#fffdf6', b: '#d09a5c', B: '#9a6a36' };
 
 /** The color of the group a row is in (gold for the Collection card). */
 function groupColor(id: RowId): string {
@@ -329,12 +365,63 @@ function groupColor(id: RowId): string {
   return g ? GROUP_LOOK[g].color : '#ffd166';
 }
 
+/** The loot chest on the Collection card, in the same style as the group icons. */
+const CHEST_ICON = [
+  '................',
+  '..kkkkkkkkkkkk..',
+  '.kbbbbbbbbbbbbk.',
+  '.kbhbbbbbbbbBbk.',
+  '.kyyyyyyyyyyyyk.',
+  '.kkkkkkyykkkkkk.',
+  '.kbbbbkYYkbbbbk.',
+  '.kbhbbkyykbbBbk.',
+  '.kbbbbbkkbbbBbk.',
+  '.kyyyyyyyyyyyyk.',
+  '.kbbbbbbbbbbBBk.',
+  '.kbhbbbbbbbbBBk.',
+  '.kBBBBBBBBBBBBk.',
+  '.kkkkkkkkkkkkkk.',
+  '................',
+  '................',
+];
+
+/** A padlock, for things still to come. */
+let lockCache: HTMLCanvasElement | null = null;
+function lockIcon(): HTMLCanvasElement {
+  if (lockCache) return lockCache;
+  const rows = [
+    '................',
+    '.....kkkkkk.....',
+    '....kggggggk....',
+    '...kgk....kgk...',
+    '...kgk....kgk...',
+    '...kgk....kgk...',
+    '..kkkkkkkkkkkk..',
+    '..kGGGGGGGGGGk..',
+    '..kGhhGGGGGGgk..',
+    '..kGGGGkkGGGgk..',
+    '..kGGGGkkGGGgk..',
+    '..kGGGGGkGGGgk..',
+    '..kGGGGGGGGGgk..',
+    '..kggggggggggk..',
+    '..kkkkkkkkkkkk..',
+    '................',
+  ];
+  const pal: Record<string, string> = { k: '#1a1006', g: '#6d6a66', G: '#9a958e', h: '#d6d0c6' };
+  const c = document.createElement('canvas');
+  c.width = 16;
+  c.height = 16;
+  const x = c.getContext('2d')!;
+  rows.forEach((line, iy) => [...line].forEach((ch, ix) => pal[ch] && ((x.fillStyle = pal[ch]), x.fillRect(ix, iy, 1, 1))));
+  return (lockCache = c);
+}
+
 /** An icon as a little canvas (one pixel per dot), cached per group. */
 const iconCache = new Map<string, HTMLCanvasElement>();
-function iconCanvas(g: GroupId): HTMLCanvasElement {
+function iconCanvas(g: GroupId | 'chest'): HTMLCanvasElement {
   const hit = iconCache.get(g);
   if (hit) return hit;
-  const look = GROUP_LOOK[g];
+  const look = g === 'chest' ? { color: '#ffd166', icon: CHEST_ICON } : GROUP_LOOK[g];
   const c = document.createElement('canvas');
   c.width = 16;
   c.height = 16;
@@ -380,6 +467,7 @@ export class Menu {
       if (i !== TABLE_ROW) out[c.id] = c.values[this.picks[i]].label;
     });
     out.open = openGroup ?? 'none';
+    out.career = this.careerWanted ? 'on' : 'off';
     return out;
   }
 
@@ -392,6 +480,7 @@ export class Menu {
       const k = c.values.findIndex((v) => v.label === label);
       if (k >= 0) this.picks[i] = k;
     });
+    this.careerWanted = (saved as Record<string, unknown>).career === 'on';
     const o = (saved as Record<string, unknown>).open;
     if (o === 'none') openGroup = null;
     else if (typeof o === 'string' && (GROUP_IDS as string[]).includes(o)) openGroup = o as GroupId;
@@ -414,7 +503,7 @@ export class Menu {
   /** The Online match row: who's in the lobby, and challenges waiting. */
   onlineInfo: () => { hint: string; challenges: number } = () => ({ hint: '', challenges: 0 });
   /** Every new menu starts with Play open (a saved choice is put back by restore()). */
-  readonly startOpen = (openGroup = 'gPlay');
+  readonly startOpen = ((openGroup = 'gPlay'), (GROUPS = FREE_GROUPS));
   /** Starts on Quick match, so the hit key plays straight away. */
   cursor = this.rows().findIndex((r) => r.id === 'quick');
 
@@ -499,10 +588,21 @@ export class Menu {
       { id: 'help', label: 'How to play', action: 'help' },
       { id: 'settings', label: 'Settings', action: 'settings' },
       { id: 'mobile', label: 'Mobile mode', value: this.mobileOn ? 'On' : 'Off', action: 'toggleMobile' },
+      { id: 'careerToggle', label: this.career ? 'Free play' : 'Career mode', action: 'careerToggle' },
     ];
+    // (Optional call: rows() runs while the menu is still being built, before this hook is set.)
+    const info = this.careerInfo?.();
+    if (info) {
+      all.push(
+        { id: 'cNext', label: 'Next match', value: info.next, action: 'careerNext' },
+        { id: 'cLadder', label: 'The ladder', value: `${info.rung} of ${info.total} beaten`, action: 'careerLadder', picker: true },
+        { id: 'cPlayer', label: 'My player', value: `Lv ${info.level}${info.points ? ` · ${info.points} point${info.points === 1 ? '' : 's'} to spend` : ''}`, action: 'careerPlayer', picker: true },
+      );
+    }
+    if (this.career) all.find((r) => r.id === 'collection')!.action = 'careerPlayer';
     // On screen: the Collection card, then each group's heading, with the open group's rows under it.
     const byId = new Map(all.map((r) => [r.id, r]));
-    const out: MenuRow[] = [byId.get('collection')!];
+    const out: MenuRow[] = [byId.get('careerToggle')!, byId.get('collection')!];
     for (const g of GROUPS) {
       out.push({ id: g.id, label: g.title, header: true, open: openGroup === g.id, value: this.groupSummary(g.id) });
       if (openGroup === g.id) for (const id of g.ids) out.push(byId.get(id)!);
@@ -510,8 +610,34 @@ export class Menu {
     return out;
   }
 
+  /** Road to Masters is open to this player (the moderator, while it's in development). */
+  careerAllowed: () => boolean = () => false;
+  /** The career at a glance (null without a career save). */
+  careerInfo: () => { next: string; rung: number; total: number; level: number; points: number } | null = () => null;
+  /** Career mode was on when the settings were saved (put back once the account says it's allowed). */
+  careerWanted = false;
+  /** Career mode: the home screen shows the career instead of free play. */
+  get career(): boolean {
+    return GROUPS === CAREER_GROUPS;
+  }
+  set career(on: boolean) {
+    if (on === this.career) return;
+    GROUPS = on ? CAREER_GROUPS : FREE_GROUPS;
+    this.careerWanted = on;
+    openGroup = on ? 'gCareer' : 'gPlay';
+    this.dropdown = null;
+    this.openAt = typeof performance !== 'undefined' ? performance.now() : 0;
+    const rows = this.rows();
+    this.cursor = Math.max(0, rows.findIndex((r) => r.id === (on ? 'cNext' : 'quick')));
+    this.onChange();
+  }
+
   /** A closed group's one-line summary, shown on its heading. */
   groupSummary(id: GroupId): string {
+    if (id === 'gCareer') {
+      const info = this.careerInfo?.();
+      return info ? `Next: ${info.next}` : 'Start your career';
+    }
     if (id === 'gMatch') {
       const mode = this.optionValue('players');
       return `${this.modeNow() === 'versus' ? mode : `${mode} · ${this.optionValue('cpu')}`} · ${this.optionValue('speed')} speed`;
@@ -928,6 +1054,8 @@ function keyCap(ctx: CanvasRenderingContext2D, theme: Theme, x: number, y: numbe
 
 /** What the title screen shows besides the rows: the player's progress and picks. */
 export interface MenuExtras {
+  /** Career mode: the career's level, XP and what unlocks next (shown on the Collection card instead). */
+  career?: { level: number; into: number; span: number; next: string; points: number } | null;
   /** The cup look in words ("Red party cup · Lager"), for the Table & cups row. */
   cupLine?: string;
   level: number;
@@ -1058,7 +1186,8 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
   const lg = bigLogo(theme);
   const nowT = performance.now();
   const le = menu.enterAmount(nowT, 0);
-  const area = portrait ? { x: PX, y: 40, w: PW, h: 230 } : short ? { x: LX, y: 40, w: LW, h: 270 } : { x: 47, y: 130, w: 486, h: 250 };
+  const car = menu.career;
+  const area = portrait ? { x: PX, y: 30, w: PW, h: 200 } : short ? { x: LX, y: car ? 20 : 34, w: LW, h: 200 } : { x: 47, y: car ? 64 : 92, w: 486, h: 250 };
   const ls = Math.max(1, Math.floor(Math.min(area.w / lg.width, area.h / lg.height)));
   const lx = area.x + Math.round((area.w - lg.width * ls) / 2);
   const ly = area.y + Math.round((area.h - lg.height * ls) / 2);
@@ -1069,22 +1198,41 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
   // Every few seconds a band of light sweeps across the title.
   const sweep = (nowT % 5200) / 900;
   if (sweep < 1 && le >= 1) ctx.drawImage(logoShine(lg, sweep), lx, ly, lg.width * ls, lg.height * ls);
-  // A four-color pixel stripe under the title, in the groups' colors.
+  // Career mode: "ROAD TO MASTERS" under the title, in bright gold.
+  const sw = lg.width * ls;
+  const titleBottom = ly + lg.height * ls;
+  if (car && le > 0) {
+    ctx.save();
+    ctx.globalAlpha = le;
+    const pulse = 0.5 + 0.5 * Math.sin(nowT / 500);
+    ctx.shadowColor = `rgba(255, 196, 64, ${0.35 + 0.25 * pulse})`;
+    ctx.shadowBlur = 10;
+    drawPixelType(ctx, 'ROAD TO MASTERS', lx + sw / 2, titleBottom + 20, short || portrait ? 3 : 4, { top: '#fff6c8', bottom: '#ffb000', outline: c.ink, shadow: 'rgba(0,0,0,0.6)' }, 'center');
+    ctx.restore();
+  }
+  // A shiny gold bar under the title (and subtitle): ink outline, notched ends, banded gold, a glint sweeping along.
   if (le > 0) {
-    const sw = lg.width * ls;
-    const sy = ly + lg.height * ls + 8;
-    const cols = ['#4fd6c4', '#ffd166', '#ff8a6b', '#c9b8ff'];
+    const sy = Math.round(titleBottom + (car ? (short || portrait ? 40 : 46) : 12));
+    const bw = Math.round(sw * le);
     ctx.save();
     ctx.globalAlpha = le;
     ctx.fillStyle = c.ink;
-    ctx.fillRect(lx - 2, sy - 2, Math.round(sw * le) + 4, 10);
-    const seg = sw / cols.length;
-    cols.forEach((col, k) => {
+    ctx.fillRect(lx, sy - 2, bw, 14);
+    ctx.fillRect(lx - 2, sy, bw + 4, 10);
+    const bands = ['#fff3b0', '#ffd75a', '#f2b632', '#d18e1c', '#9c6410'];
+    bands.forEach((col, k) => {
       ctx.fillStyle = col;
-      ctx.fillRect(Math.round(lx + k * seg), sy, Math.ceil(seg * le), 6);
-      ctx.fillStyle = 'rgba(255,255,255,0.35)';
-      ctx.fillRect(Math.round(lx + k * seg), sy, Math.ceil(seg * le), 2);
+      ctx.fillRect(lx, sy + k * 2, bw, 2);
     });
+    // Rivets along the bar, and a glint that sweeps across every few seconds.
+    ctx.fillStyle = '#7a4c0c';
+    for (let x = lx + 12; x < lx + bw - 6; x += 24) ctx.fillRect(x, sy + 4, 2, 2);
+    const g = ((nowT % 3600) / 1400) * (sw + 60) - 30;
+    if (g < sw + 30) {
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      for (let k = 0; k < 10; k += 2) ctx.fillRect(Math.round(lx + g - k), sy + k, 6, 2);
+    }
+    const cols = ['#4fd6c4', '#ffd166', '#ff8a6b', '#c9b8ff'];
     // Twinkling pixel sparkles round the title, one after another.
     const spots = [
       [0.02, 0.05],
@@ -1189,14 +1337,14 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
   };
   // Every row's own box first; then the gold highlight glides over to the selected row.
   for (const row of rows) {
-    if (row.id === 'collection' || row.header || row === curRow) continue;
+    if (row.id === 'collection' || row.id === 'careerToggle' || row.header || row === curRow) continue;
     const play = row.id === 'quick' || row.id === 'draft' || row.id === 'online';
     ctx.save();
     if (enterRow(row.id)) rowBox(RR[row.id], play ? m.accent : hexA(groupColor(row.id), 0.5), play ? m.rowPlay : m.row);
     ctx.restore();
   }
-  const slid = menu.slide(RR[curRow.id], dt, curRow.id === 'collection');
-  if (curRow.id !== 'collection' && rowIn(curRow.id) > 0) {
+  const slid = menu.slide(RR[curRow.id], dt, curRow.id === 'collection' || curRow.id === 'careerToggle');
+  if (curRow.id !== 'collection' && curRow.id !== 'careerToggle' && rowIn(curRow.id) > 0) {
     const pk = menu.pressAmount(curRow.id, now);
     const sh = pk * 1.5;
     ctx.save();
@@ -1253,6 +1401,11 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
       ctx.restore();
       return;
     }
+    if (row.id === 'careerToggle') {
+      drawCareerToggle(r, on || ht > 0.5);
+      ctx.restore();
+      return;
+    }
     if (ht && !on) {
       // Hover: the row warms up, with an accent bar sliding in on its left edge.
       ctx.fillStyle = `rgba(255, 228, 160, ${0.08 * ht})`;
@@ -1266,6 +1419,38 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
   });
   drawDropdown();
   return drawNotes();
+
+  /**
+   * The switch between free play and Road to Masters, above the Collection card: a gold bar with the
+   * trophy (free play → career) or a teal one with the cup (career → free play). Players without
+   * access see a gray, locked bar saying it's coming.
+   */
+  function drawCareerToggle(r: Box, on: boolean): void {
+    const allowed = menu.careerAllowed();
+    const career = menu.career;
+    const col = !allowed ? '#6d6a66' : career ? '#4fd6c4' : '#ffb84d';
+    const fill = !allowed ? 'rgba(30, 28, 26, 0.92)' : on ? hexA(col, 0.35) : 'rgba(18, 14, 8, 0.92)';
+    pixelFrame(ctx, r.x, r.y, r.w, r.h, { edge: on && allowed ? '#fff1b8' : col, fill, accent: col, ink: c.ink });
+    ctx.fillStyle = col;
+    ctx.fillRect(r.x + 4, r.y + 4, 6, r.h - 8);
+    const mid = r.y + r.h / 2;
+    const u = r.h >= 40 ? 2 : 1;
+    const icon = !allowed ? lockIcon() : iconCanvas(career ? 'gMatch' : 'gCareer');
+    if (!allowed) ctx.globalAlpha *= 0.85;
+    ctx.drawImage(icon, r.x + 18, Math.round(mid - 8 * u), 16 * u, 16 * u);
+    const tx = r.x + 18 + 16 * u + 12;
+    const big = short ? 2 : 3;
+    if (!allowed) {
+      pxText(ctx, 'Career mode', tx, mid - (short ? 0 : 6), big, INK.dim, 'left', r.w - (tx - r.x) - 16);
+      if (!short) pxText(ctx, 'In development', tx + 2, mid + 12, 1, INK.dim);
+      else pxText(ctx, '(in development)', r.x + r.w - 12, mid, 1, INK.dim, 'right');
+      return;
+    }
+    const ink = career ? INK.teal : { top: '#fff6c8', bottom: '#ffb000', outline: c.ink, shadow: 'rgba(0,0,0,0.6)' };
+    pxText(ctx, career ? 'Free play' : 'Career mode', tx, mid - (short ? 0 : 6), big, ink);
+    if (!short) pxText(ctx, career ? 'Back to free play & online' : 'Road to Masters', tx + 2, mid + 12, 1, INK.dim);
+    pxText(ctx, '▶', r.x + r.w - 16, mid, big, ink, 'right');
+  }
 
   /** The open drop-down list (Mode or CPU level): every choice at once, the current one starred. */
   function drawDropdown(): void {
@@ -1412,6 +1597,12 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
       pxText(ctx, row.open ? '▼' : '▶', r.x + r.w - 24, mid + 1, short ? 3 : 4, ink, 'right');
       return;
     }
+    if (row.id === 'cNext') {
+      // The career's big button: the next match on the ladder.
+      drawPixelType(ctx, `${on ? '▶ ' : ''}NEXT MATCH`, r.x + 16, mid, short ? 2 : 3, on ? INK.dark : { top: '#fff6c8', bottom: '#ffb000', outline: c.ink, shadow: 'rgba(0,0,0,0.6)' });
+      pxText(ctx, `vs ${row.value ?? ''}`, r.x + r.w - 14, mid, short ? 1 : 2, on ? INK.dark : INK.cream, 'right', r.w * 0.48);
+      return;
+    }
     const label = on ? INK.dark : INK.dim;
     const value = on ? INK.dark : INK.cream;
     const dimmed = !!row.dim && !on;
@@ -1542,9 +1733,12 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
 }
 
 /** The Collection card: player level, XP bar, loot boxes waiting, and the owner's review queue. */
-function drawCollectionCard(ctx: CanvasRenderingContext2D, theme: Theme, r: { x: number; y: number; w: number; h: number }, on: boolean, ex: MenuExtras): void {
+function drawCollectionCard(ctx: CanvasRenderingContext2D, theme: Theme, r: { x: number; y: number; w: number; h: number }, on: boolean, exIn: MenuExtras): void {
   const c = theme.colors;
   const m = theme.menu;
+  // In career mode the card shows the career instead: its level and XP, and the next unlock.
+  const cr = exIn.career;
+  const ex: MenuExtras = cr ? { ...exIn, level: cr.level, xpInto: cr.into, xpSpan: cr.span, boxes: 0, pending: 0, openToAll: false, allAccess: false, progressNote: cr.next, offline: false, me: null } : exIn;
   const alert = ex.boxes > 0 && !ex.nothingLeft;
   if (r.h < 60) {
     // The short layout: one row with the level, the XP bar and anything waiting.
@@ -1568,16 +1762,29 @@ function drawCollectionCard(ctx: CanvasRenderingContext2D, theme: Theme, r: { x:
     const gold = m.accent;
     pixelFrame(ctx, r.x, r.y, r.w, r.h, { edge: on ? c.activeRing : alert ? gold : '#8a6a2a', fill: on ? m.rowActive : 'rgba(14, 11, 7, 0.9)', accent: gold, ink: c.ink });
     // A gold title tab on the frame's top edge.
-    const tab = pixelTypeWidth('COLLECTION', 1) + 16;
+    const word = cr ? 'ROAD TO MASTERS' : 'COLLECTION';
+    const tab = pixelTypeWidth(word, 1) + 16;
     ctx.fillStyle = c.ink;
     ctx.fillRect(r.x + 14, r.y - 7, tab + 4, 15);
     ctx.fillStyle = gold;
     ctx.fillRect(r.x + 16, r.y - 5, tab, 11);
-    pxText(ctx, on ? '▶ COLLECTION' : 'COLLECTION', r.x + 24, r.y + 1, 1, INK.dark);
-    // The crate (it bounces when a box is waiting), with a count badge.
-    crate(ctx, theme, r.x + 14, r.y + Math.round(r.h / 2) - 32, alert);
-    if (alert) badge(ctx, theme, r.x + 64, r.y + 18, String(ex.boxes));
-    else if (ex.pending) badge(ctx, theme, r.x + 64, r.y + 18, String(ex.pending));
+    pxText(ctx, on ? `▶ ${word}` : word, r.x + 24, r.y + 1, 1, INK.dark);
+    // The chest (or, in a career, the trophy) in a badge like the group icons; it hops when a box is waiting.
+    const bs = 52;
+    const bx = r.x + 14;
+    const bdy = Math.round(r.y + r.h / 2 - bs / 2 + 2);
+    ctx.fillStyle = c.ink;
+    ctx.fillRect(bx + 2, bdy, bs - 4, bs);
+    ctx.fillRect(bx, bdy + 2, bs, bs - 4);
+    ctx.fillStyle = hexA(gold, 0.16);
+    ctx.fillRect(bx + 2, bdy + 2, bs - 4, bs - 4);
+    ctx.fillStyle = hexA(gold, 0.4);
+    ctx.fillRect(bx + 3, bdy + 2, bs - 6, 2);
+    const hop = alert ? Math.round(Math.max(0, Math.sin(performance.now() / 260)) * 3) : 0;
+    ctx.drawImage(iconCanvas(cr ? 'gCareer' : 'chest'), bx + 2, bdy + 2 - hop, 48, 48);
+    if (alert) badge(ctx, theme, r.x + 66, r.y + 16, String(ex.boxes));
+    else if (ex.pending) badge(ctx, theme, r.x + 66, r.y + 16, String(ex.pending));
+    else if (cr?.points) badge(ctx, theme, r.x + 66, r.y + 16, `+${cr.points}`);
     const x0 = r.x + 80;
     const mid = r.y + r.h / 2;
     const lv = pxText(ctx, `LV ${ex.level}`, x0, mid - 12, 3, INK.cream);
@@ -1928,6 +2135,7 @@ export const HELP: [string, string][] = [
   ['Modes', '2v2 head-to-head (split screen gives each team its own camera), or 2v2 same team vs the CPU (WASD = left teammate, arrows = right). 1v1: one player a side makes every hit and serves from alternating halves. Custom line-up: in Players, set each spot to P1 (WASD), P2 (arrows) or the CPU, in any mix (a CPU partner, three CPUs, or CPUs only to watch). 2v2 with a CPU partner: you and a CPU teammate against two CPUs.'],
   ['Settings', 'Sound volume (M mutes at any time), how fast the aim marker moves, full screen (F), and Back up / restore. Also on the pause card.'],
   ['Table', 'Table & cups opens a screen with four tabs: the table design, the cups (clear, red or blue party cup, wine glass), the drink, and where in the basement the table stands. Cups and drink only change how your screen looks.'],
+  ['Career', 'Road to Masters (in development): the Career mode switch on the home screen starts a career with a character of your own who begins with 1 in every stat. Beat the ladder of CPU opponents one by one; matches give career XP, every level gives 2 stat points to spend in My player, and levels unlock tables, cups, drinks and settings for career matches. Free play keeps everything open.'],
   ['Moon', 'Table & cups → Setting → Moon takes the table to the lunar surface: everyone plays in a spacesuit, and the ball has the moon\u2019s gravity (a sixth of Earth\u2019s), so it floats higher and slower on the same arcs. Settings are where the table is set up (Zetement, the basement, or the Moon), each with its own spots. Works online too: pick it as the Setting when you challenge someone.'],
   ['Mobile', 'Mobile mode (the switch at the bottom of the home screen, or Settings) gives touch controls: drag the AIM pad to move the marker, tap HIT as the rings meet, and keep dragging as you hit for spin. It offers the modes one person can play on one device: 1v1 vs CPU and 2v2 with a CPU partner, plus Draft and Online matches. Auto turns it on for phones and tablets; Settings can put the aim pad on the right for left-handed play.'],
   ['Rules', 'Mode and CPU level (Noob to Master) open lists of every choice. Match holds the speed bar and More rules (the cup formation, single game or best of 3, the view and ski collision).'],

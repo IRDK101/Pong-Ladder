@@ -142,7 +142,7 @@ describe('pre-game menu', () => {
   it('the home screen is the Collection card and four drop-down groups, one open at a time (Play first)', () => {
     const m = new Menu();
     expect(m.open).toBe('gPlay');
-    expect(m.rows().map((r) => r.id)).toEqual(['collection', 'gMatch', 'gPlay', 'quick', 'draft', 'online', 'gMore']);
+    expect(m.rows().map((r) => r.id)).toEqual(['careerToggle', 'collection', 'gMatch', 'gPlay', 'quick', 'draft', 'online', 'gMore']);
     // Up/down walk the rows and wrap.
     m.focus('collection');
     const seen: string[] = [];
@@ -150,12 +150,12 @@ describe('pre-game menu', () => {
       seen.push(m.current);
       m.move(1, 0);
     }
-    expect(seen).toEqual(['collection', 'gMatch', 'gPlay', 'quick', 'draft', 'online', 'gMore', 'collection']);
+    expect(seen).toEqual(['collection', 'gMatch', 'gPlay', 'quick', 'draft', 'online', 'gMore', 'careerToggle']);
     // A heading opens its group (closing the others); activating the open one closes it.
     m.focus('gMore');
     expect(m.activate()).toBeNull();
     expect(m.open).toBe('gMore');
-    expect(m.rows().map((r) => r.id)).toEqual(['collection', 'gMatch', 'gPlay', 'gMore', 'characters', 'account', 'leaderboard', 'help', 'settings', 'mobile']);
+    expect(m.rows().map((r) => r.id)).toEqual(['careerToggle', 'collection', 'gMatch', 'gPlay', 'gMore', 'characters', 'account', 'leaderboard', 'help', 'settings', 'mobile']);
     expect(m.current).toBe('gMore');
     m.activate();
     expect(m.open).toBeNull();
@@ -179,6 +179,24 @@ describe('pre-game menu', () => {
     const n = new Menu();
     n.restore(saved);
     expect(n.open).toBe('gMore');
+  });
+
+  it('career mode swaps the groups for Career, Match (table and speed) and More', () => {
+    const m = new Menu();
+    m.careerInfo = () => ({ next: 'Freshman Fred', rung: 0, total: 12, level: 1, points: 0 });
+    m.career = true;
+    expect(m.open).toBe('gCareer');
+    expect(m.rows().map((r) => r.id)).toEqual(['careerToggle', 'collection', 'gCareer', 'cNext', 'cLadder', 'cPlayer', 'gMatch', 'gMore']);
+    expect(m.current).toBe('cNext');
+    expect(m.activate()).toBe('careerNext');
+    m.focus('collection');
+    expect(m.activate()).toBe('careerPlayer');
+    m.focus('gMatch');
+    m.activate();
+    expect(m.rows().filter((r) => !r.header).map((r) => r.id)).toEqual(['careerToggle', 'collection', 'table', 'speed']);
+    expect(m.snapshot().career).toBe('on');
+    m.career = false;
+    expect(m.rows().map((r) => r.id)).toContain('gPlay');
   });
 
   it('settings: Zetement (three basement spots) or the Moon (its own spots, lunar gravity); old saves carry over', () => {

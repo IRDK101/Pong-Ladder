@@ -70,8 +70,26 @@ export function controlRects(l: TouchLayout): { pad: Rect; hit: Rect; style: [Re
 }
 
 const NOTCH = 'polygon(0 4px, 4px 4px, 4px 0, calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 4px calc(100% - 4px), 0 calc(100% - 4px))';
+/** Pixel icons for the controls (16×16, same style as the home screen's group icons), as image URLs. */
+const ICON_ROWS: Record<string, string[]> = {
+  paddle: ['...........kkk..', '..........kWWgk.', '..kkkkk...kWWWk.', '.kRrrrrk...kkk..', 'kRrrgggrk.......', 'kRrgrrrrk.......', 'kRrgrrrrk.......', 'kRRrrrrrk.......', '.kRRrrrk........', '..kkkkkbk.......', '.......kbBk.....', '........kbBk....', '.........kbBk...', '..........kbBk..', '...........kbk..', '............k...'],
+  aim: ['................', '.......kk.......', '.....kkttkk.....', '....kt.tt.tk....', '...kt..tt..tk...', '..kt...tt...tk..', '..kt...kk...tk..', '.kttttkWWkttttk.', '.kttttkWWkttttk.', '..kt...kk...tk..', '..kt...tt...tk..', '...kt..tt..tk...', '....kt.tt.tk....', '.....kkttkk.....', '.......kk.......', '................'],
+};
+const ICON_PAL: Record<string, string> = { k: '#1a1006', r: '#e0453a', R: '#a32a25', g: '#ff9a8c', W: '#fffdf6', b: '#d09a5c', B: '#9a6a36', t: '#4fd6c4' };
+const iconUrls: Record<string, string> = {};
+function iconUrl(name: string): string {
+  if (iconUrls[name]) return iconUrls[name];
+  const c = document.createElement('canvas');
+  c.width = 16;
+  c.height = 16;
+  const x = c.getContext('2d')!;
+  ICON_ROWS[name].forEach((line, iy) => [...line].forEach((ch, ix) => ICON_PAL[ch] && ((x.fillStyle = ICON_PAL[ch]), x.fillRect(ix, iy, 1, 1))));
+  return (iconUrls[name] = c.toDataURL());
+}
+
 const CSS = `
-  #touch { position: fixed; inset: 0; pointer-events: none; z-index: 5; user-select: none; -webkit-user-select: none; touch-action: none; font-family: monospace; }
+  #touch { position: fixed; inset: 0; pointer-events: none; z-index: 5; user-select: none; -webkit-user-select: none; touch-action: none; font-family: 'Silkscreen', 'Pixelify Sans', monospace; }
+  #touch img.t-icon { image-rendering: pixelated; display: block; pointer-events: none; }
   #touch[hidden] { display: none; }
   #touch .t-pad, #touch .t-btn { pointer-events: auto; position: absolute; touch-action: none; -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
   #touch .t-pad {
@@ -85,8 +103,10 @@ const CSS = `
   #touch .t-pad::before { width: 26px; height: 2px; margin: -1px 0 0 -13px; }
   #touch .t-pad::after { width: 2px; height: 26px; margin: -13px 0 0 -1px; }
   #touch .t-pad.on { box-shadow: inset 0 0 0 2px #ffd166, 0 4px 0 rgba(0,0,0,0.45); }
-  #touch .t-label { position: absolute; left: 9px; top: 7px; font: bold 10px monospace; letter-spacing: 0.14em; color: rgba(255,209,102,0.75); pointer-events: none; }
-  #touch .t-hint { position: absolute; left: 0; right: 0; bottom: 7px; text-align: center; font: bold 9px monospace; letter-spacing: 0.08em; color: rgba(255,244,220,0.35); pointer-events: none; }
+  #touch .t-label { position: absolute; left: 8px; top: 8px; display: flex; align-items: center; gap: 6px; font-size: 11px; letter-spacing: 0.1em; color: #4fd6c4; pointer-events: none; }
+  #touch .t-label .t-badge { background: #0b0806; box-shadow: inset 0 0 0 2px rgba(79,214,196,0.5); padding: 3px; }
+  #touch .t-label img { width: 24px; height: 24px; }
+  #touch .t-hint { position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; font-size: 10px; letter-spacing: 0.1em; color: rgba(255,244,220,0.4); pointer-events: none; }
   #touch .t-thumb { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; background: #ffd166; border: 3px solid #0b0806; display: none; pointer-events: none; }
   #touch .t-pad.on .t-thumb { display: block; }
   #touch .t-btn {
@@ -95,10 +115,12 @@ const CSS = `
     box-shadow: inset 0 0 0 2px #fff1b8, inset 0 -4px 0 #c8902a; clip-path: ${NOTCH};
   }
   #touch .t-btn.down { transform: translateY(4px); border-bottom-width: 3px; }
-  #touch .t-hit { font-size: 24px; letter-spacing: 0.12em; }
-  #touch .t-style { font-size: 9px; line-height: 1.05; letter-spacing: 0.02em; padding: 1px 3px; color: #c9fff4; background: #1d1b19; box-shadow: inset 0 0 0 2px #4fd6c4; overflow: hidden; word-break: break-word; }
+  #touch .t-hit { flex-direction: column; gap: 6px; font-size: 22px; letter-spacing: 0.12em; font-weight: 700;
+    background: linear-gradient(#ffe48a 0 18%, #ffd166 18% 70%, #e8a93a 70%); box-shadow: inset 0 0 0 2px #fff1b8, inset 0 -5px 0 #b8801f, 0 0 18px rgba(255, 196, 64, 0.35); }
+  #touch .t-hit img { width: 48%; max-width: 64px; height: auto; filter: drop-shadow(2px 2px 0 rgba(0,0,0,0.35)); }
+  #touch .t-style { font-size: 10px; line-height: 1.1; letter-spacing: 0.04em; padding: 2px 4px; color: #c9fff4; background: linear-gradient(#1f3a37, #142624); box-shadow: inset 0 0 0 2px #4fd6c4, inset 0 3px 0 rgba(255,255,255,0.12); overflow: hidden; word-break: break-word; }
   #touch .t-style.picked { background: #1f3f3a; }
-  #touch .t-pause { font-size: 12px; color: #fff4dc; background: #1d1b19; box-shadow: inset 0 0 0 2px #5c4d28; border-bottom-width: 5px; }
+  #touch .t-pause { font-size: 12px; color: #efe8ff; background: linear-gradient(#2e2744, #1f1a30); box-shadow: inset 0 0 0 2px #c9b8ff; border-bottom-width: 5px; }
   #touch.ends .t-pad, #touch.ends .t-style { display: none; }
   #rotate { position: fixed; inset: 0; z-index: 50; display: none; flex-direction: column; gap: 18px; align-items: center; justify-content: center; background: #0b0806; color: #fff4dc; font: bold 16px monospace; text-align: center; padding: 24px; }
   #rotate .phone { width: 46px; height: 80px; border: 4px solid #ffd166; position: relative; animation: rot 1.8s ease-in-out infinite; }
@@ -149,7 +171,7 @@ export class TouchControls {
     this.root.hidden = true;
     this.pad = document.createElement('div');
     this.pad.className = 't-pad';
-    this.pad.innerHTML = '<span class="t-label">AIM</span><span class="t-hint">DRAG</span>';
+    this.pad.innerHTML = `<span class="t-label"><span class="t-badge"><img class="t-icon" src="${iconUrl('aim')}" alt=""></span>AIM</span><span class="t-hint">DRAG TO AIM</span>`;
     this.thumb = document.createElement('div');
     this.thumb.className = 't-thumb';
     this.pad.append(this.thumb);
@@ -173,7 +195,8 @@ export class TouchControls {
       this.root.append(b);
       return b;
     };
-    this.hit = btn('t-hit', 'HIT', () => this.presses.push(0));
+    this.hit = btn('t-hit', '', () => this.presses.push(0));
+    this.hit.innerHTML = `<img class="t-icon" src="${iconUrl('paddle')}" alt=""><span>HIT</span>`;
     this.styleBtns = [btn('t-style', '', () => this.presses.push(1)), btn('t-style', '', () => this.presses.push(2))];
     this.pauseBtn = btn('t-pause', 'II', () => this.onPause());
     this.bindPad();

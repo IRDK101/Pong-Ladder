@@ -10,6 +10,7 @@
 //                          their own; only the owner reads them all (and sets the status).
 //   data/users/<uid>/progress   PlayerProgress: private per player.
 
+import type { CareerSave } from '../progress/career';
 import type { GameConfig } from '../config';
 import { validateCharacter, type Character, type Cosmetics } from '../core/character';
 import type { TeamId } from '../core/types';
@@ -896,6 +897,21 @@ export class Account {
 
   private saveLocal(): void {
     this.kv.setItem(PROGRESS_KEY, JSON.stringify(this.progress));
+  }
+
+  /** Road to Masters is in development: only the moderator can play it for now. */
+  get careerAllowed(): boolean {
+    return this.owner;
+  }
+  /** The career save (null until one is started). */
+  get career(): CareerSave | null {
+    return this.progress.career ?? null;
+  }
+  setCareer(save: CareerSave | null): void {
+    if (save) this.progress.career = save;
+    else delete this.progress.career;
+    this.saveProgress();
+    this.changed();
   }
 
   saveProgress(): void {

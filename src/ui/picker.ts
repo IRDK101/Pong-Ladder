@@ -110,16 +110,23 @@ export class TablePicker {
     private back: () => void,
     private cups: CupLookOps | null = null,
     private spot: SpotOps | null = null,
+    /** What's locked right now (career mode locks what its levels haven't unlocked yet). */
+    private locks: () => { table?: (d: string) => boolean; cup?: (id: string) => boolean; drink?: (id: string) => boolean; setting?: (name: string) => boolean; why?: string } = () => ({}),
   ) {}
 
   private current: TableDesign = DESIGN_ORDER[0];
 
-  private cupCard(l: CupLook, name: string, on: boolean): HTMLElement {
+  private cupCard(l: CupLook, name: string, on: boolean, locked = false): HTMLElement {
     const ops = this.cups!;
     const icon = cupIcon(ops.theme, ops.cfg, l);
     const img = h('canvas', { class: 'cup-icon', width: icon.width, height: icon.height });
     img.getContext('2d')!.drawImage(icon, 0, 0);
-    return h('button', { class: `pickcard${on ? ' on' : ''}`, onclick: () => (ops.set(l), this.show(this.current, true)) }, img, h('span', { class: 'pickname' }, name));
+    return h(
+      'button',
+      { class: `pickcard${on ? ' on' : ''}${locked ? ' locked' : ''}`, disabled: locked, title: locked ? this.locks().why ?? 'Locked' : '', onclick: () => (ops.set(l), this.show(this.current, true)) },
+      img,
+      h('span', { class: 'pickname' }, locked ? `🔒 ${name}` : name),
+    );
   }
 
   private body(): HTMLElement {
@@ -129,7 +136,7 @@ export class TablePicker {
         'div',
         { class: 'pickgrid tables compact' },
         ...DESIGN_ORDER.map((d) => {
-          const open = a.tableUnlocked(d);
+          const open = a.tableUnlocked(d) && !this.locks().table?.(d);
           return h(
             'button',
             {
@@ -158,8 +165,8 @@ export class TablePicker {
         ...sp.settings().map((st, k) =>
           h(
             'button',
-            { class: `pickcard spot-card${k === sp.setting() ? ' on' : ''}`, onclick: () => (sp.setSetting(k), this.show(this.current, true)) },
-            h('span', { class: 'pickname' }, st.name),
+            { class: `pickcard spot-card${k === sp.setting() ? ' on' : ''}${this.locks().setting?.(st.name) ? ' locked' : ''}`, disabled: !!this.locks().setting?.(st.name), onclick: () => (sp.setSetting(k), this.show(this.current, true)) },
+            h('span', { class: 'pickname' }, this.locks().setting?.(st.name) ? `🔒 ${st.name}` : st.name),
             h('span', { class: 'dim', style: 'font-size:11px' }, st.blurb),
           ),
         ),
@@ -176,8 +183,8 @@ export class TablePicker {
     const look = this.cups!.get();
     const grid =
       this.tab === 'cups'
-        ? h('div', { class: 'pickgrid cups' }, ...CUP_STYLES.map((st) => this.cupCard({ ...look, style: st.id }, st.name, st.id === look.style)))
-        : h('div', { class: 'pickgrid cups' }, ...DRINKS.map((d) => this.cupCard({ ...look, drink: d.id }, d.name, d.id === look.drink)));
+        ? h('div', { class: 'pickgrid cups' }, ...CUP_STYLES.map((st) => this.cupCard({ ...look, style: st.id }, st.name, st.id === look.style, !!this.locks().cup?.(st.id))))
+        : h('div', { class: 'pickgrid cups' }, ...DRINKS.map((d) => this.cupCard({ ...look, drink: d.id }, d.name, d.id === look.drink, !!this.locks().drink?.(d.id))));
     gridKeys(grid);
     return grid;
   }

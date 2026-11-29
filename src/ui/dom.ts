@@ -367,7 +367,28 @@ export function injectStyles(theme: Theme): void {
   #ui .spot.on, #ui .pickcard.on, #ui .slot.on, #ui .style-opt.on, #ui .spot.on:hover, #ui .pickcard.on:hover, #ui .slot.on:hover { box-shadow: inset 0 0 0 3px ${c.gold}; }
   #ui .slot.cpu.on, #ui .slot.cpu.on:hover { box-shadow: inset 0 0 0 3px ${c.teamB}; }
   ${NAME_STYLE_CSS(c.gold)}
-    /* Pixel lettering everywhere: blocky caps for buttons, labels, tabs and names; a readable pixel face for the rest. */
+    /* Road to Masters screens. */
+  #ui .ladder-rung { display: flex; gap: 12px; align-items: center; padding: 8px 12px; }
+  #ui .ladder-rung .rung-num { font-family: ${PIXEL_CAPS}; font-size: 22px; color: ${c.textDim}; width: 32px; text-align: center; }
+  #ui .ladder-rung .rung-tag { font-family: ${PIXEL_CAPS}; font-size: 11px; padding: 3px 8px; border: 2px solid ${c.uiEdge}; color: ${c.textDim}; }
+  #ui .ladder-rung.beaten { opacity: 0.7; }
+  #ui .ladder-rung.beaten .rung-tag { border-color: ${c.good}; color: ${c.good}; }
+  #ui .ladder-rung.next { border-color: ${c.gold}; box-shadow: inset 0 0 0 2px ${c.gold}; }
+  #ui .ladder-rung.next .rung-num, #ui .ladder-rung.next .rung-tag { color: ${c.gold}; border-color: ${c.gold}; }
+  #ui .ladder-rung.ahead { opacity: 0.55; }
+  #ui .ladder-rung .card-stats, #ui .ladder-rung .statline { max-width: 320px; }
+  #ui .career-top { display: flex; flex-wrap: wrap; gap: 14px; align-items: stretch; }
+  #ui .career-card { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 18px; }
+  #ui .xpbar { height: 12px; background: #2e2820; border: 2px solid ${c.ink}; }
+  #ui .xpbar i { display: block; height: 100%; background: ${c.gold}; box-shadow: inset 0 2px 0 rgba(255,255,255,0.4); }
+  #ui .career-stat { display: grid; grid-template-columns: 90px minmax(0, 1fr) 24px 48px; gap: 8px; align-items: center; font-family: ${PIXEL_CAPS}; font-size: 12px; }
+  #ui .career-pips { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; }
+  #ui .career-pips i { display: block; height: 12px; background: #2e2820; border: 1px solid ${c.ink}; }
+  #ui .career-unlocks { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; }
+  #ui .career-unlocks .unlock { display: grid; grid-template-columns: 52px 1fr auto; gap: 6px; padding: 6px 10px; background: ${c.button}; border: 2px solid ${c.uiEdge}; opacity: 0.6; font-size: 13px; }
+  #ui .career-unlocks .unlock.got { opacity: 1; border-color: ${c.gold}; }
+  #ui .career-unlocks .lv { font-family: ${PIXEL_CAPS}; color: ${c.gold}; font-size: 11px; }
+  /* Pixel lettering everywhere: blocky caps for buttons, labels, tabs and names; a readable pixel face for the rest. */
   #ui button, #ui select, #ui h2, #ui .pickname, #ui .spot-role, #ui .spot-name, #ui .team-head, #ui .part-label, #ui .badge, #ui .role-badge,
   #ui .vs-badge, #ui .vs-mark, #ui .board-row.head, #ui .stat-tile b, #ui .thumb span, #ui label.check, #ui .name, #ui .statline > span:first-child,
   #ui .tabs button, #ui .chips button, #ui b { font-family: ${PIXEL_CAPS}; letter-spacing: 0.02em; }

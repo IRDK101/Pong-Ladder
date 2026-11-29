@@ -103,6 +103,8 @@ export interface GameConfig {
   design: TableDesign;
   /** Moon mode: the table stands on the moon (lunar gravity, everyone in spacesuits). */
   moon?: boolean;
+  /** A Road to Masters match: which ladder opponent it's against. */
+  career?: { rung: number };
   /** Camera: behind Team A, or split screen (each team's own view). */
   view: 'behindA' | 'split';
   /** Behind-the-shoulders camera placement (meters, relative to the table). */

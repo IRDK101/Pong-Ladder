@@ -10,6 +10,7 @@
 //   something new is added.
 // - A new player starts with the plain table and 4 random characters.
 
+import { cleanCareer, type CareerSave } from './career';
 import type { GameConfig, TableDesign } from '../config';
 import type { Cosmetics } from '../core/character';
 import type { TeamId } from '../core/types';
@@ -43,6 +44,8 @@ export interface PlayerProgress {
   seen?: Record<string, number>;
   /** The home screen's picks (table, characters, team), so they follow the player too. */
   selection?: { design: string; chars: (string | null)[]; mySide: 'A' | 'B'; cpu?: (string | null)[] };
+  /** Road to Masters: the player's one career save (it follows their profile). */
+  career?: CareerSave;
 }
 
 export function emptyProgress(): PlayerProgress {
@@ -65,6 +68,8 @@ export function normalizeProgress(raw: unknown): PlayerProgress {
     const ids = (xs: unknown) => (Array.isArray(xs) ? xs.slice(0, 2).map((x) => (typeof x === 'string' ? x : null)) : [null, null]);
     p.selection = { design: r.selection.design, chars: ids(r.selection.chars), mySide: r.selection.mySide === 'B' ? 'B' : 'A', cpu: ids(r.selection.cpu) };
   }
+  const career = cleanCareer(r.career);
+  if (career) p.career = career;
   if (r.seen && typeof r.seen === 'object') {
     p.seen = {};
     for (const [k, v] of Object.entries(r.seen)) if (typeof v === 'number') p.seen[k] = v;

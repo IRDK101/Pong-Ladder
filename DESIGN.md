@@ -1398,3 +1398,49 @@ tinted with their group's color. Under the title runs a four-color pixel
 stripe (teal, gold, coral, lilac), and small pixel sparkles twinkle round
 the title one after another. The Collection card moved down a little to sit
 under the stripe.
+
+## Version 2.20 — Road to Masters (foundation)
+
+**The switch.** On the home screen, above the Collection card, a bar
+switches between free play / online and the career. For the moderator it's a
+gold "Career mode · Road to Masters" bar with the trophy (and, in a career, a
+teal "Free play" bar to go back); for everyone else it's a gray, locked
+"Career mode (in development)" bar, and tapping it says it's coming. In a
+career, "ROAD TO MASTERS" glows in gold under the title, and the right side
+shows Career (Next match, The ladder, My player), Match (Table & cups,
+Speed) and More. Career mode is remembered with the menu settings and comes
+back once the account says the player may (`Account.careerAllowed`: the
+moderator only, for now).
+
+**The save** (progress/career.ts). One career per player, stored in their
+private progress record (`data/users/<uid>/progress`, field `career`), so it
+follows their profile (and needs one, since only the moderator can play it).
+Starting a career opens the character designer for a character of their own
+(not added to the game's characters); its stats start at 1 and are locked in
+the designer. Career XP: 30 for playing, +50 for a win, +4 per cup sunk,
+scaled up 10% per rung of the ladder. Level n needs 100 + 50(n−1) XP; each
+level gives 2 stat points to spend in My player (stats up to 10). "Start
+over" deletes the career.
+
+**The ladder.** Twelve CPU opponents, from Freshman Fred (noob CPU, stats
+around 1–2) to The Master (master CPU, 9s), each at least as strong as the
+last. Next match plays the next one, 1v1, single game, on your picked table
+if the career has unlocked it. Beating them moves you up; any match gives XP.
+
+**Unlocks.** Career matches can only use what career levels have unlocked:
+plain table, clear cups, water and the Zetement at level 1; then red party
+cups (2), lager (3), Saints table (4), blue cups (5), stout (6), Night sky
+table (7), wine glasses (8), red wine (9), Chain table (10), Get Goofy (11),
+the Moon (12) and a table a level up to 19. Locked choices show a padlock on
+the Table & cups screen. Free play keeps everything open; the free-play cup
+look comes back when you leave the career.
+
+**Home touches.** The four-color stripe under the title is now a shiny gold
+pixel bar (banded gold, ink outline, rivets, a glint sweeping across). The
+Collection card's crate is a chest icon in the same badge style as the group
+icons (a trophy in a career, where the card shows the career's level, XP and
+next unlock).
+
+**Mobile.** The touch controls use the pixel fonts and pixel icons: a teal
+crosshair badge on the aim pad, a paddle-and-ball icon on a banded gold HIT
+button with a glow, teal style buttons and a lilac pause button.

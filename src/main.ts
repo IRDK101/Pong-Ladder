@@ -17,6 +17,8 @@ import { makeView } from './render/renderer';
 import { mobileLayout, renderHud, setHudLeftHanded, setTouchHud } from './render/hud';
 import { setCameraZoom } from './render/camera';
 import { RulesScreen } from './ui/rules';
+import { CareerScreens } from './ui/career';
+import { applyCareerResult, careerCharacter, careerLevel, careerUnlocked, LADDER, newCareer, nextUnlock, opponentCharacter, pointsLeft, POINTS_PER_LEVEL, withLook } from './progress/career';
 import { HELP, SETTINGS, speedStepOf, Menu, drawEndScreen, drawHelp, drawMenu, menuLayout, rowRect, type MenuAction, type MenuExtras, type MenuKind } from './ui/menu';
 import { playerLevel } from './progress/unlocks';
 import { characterSprite } from './core/sprite';
@@ -24,6 +26,7 @@ import { AppStore, memoryStore, newMatchRecord, type KeyValueStore, type MatchRe
 import { h, injectStyles, Overlay } from './ui/dom';
 import { CharactersScreen } from './ui/characters';
 import { PrematchFlow, quickRoster } from './ui/prematch';
+import { newCharacter } from './core/character';
 import { Account } from './data/shared';
 import { CollectionScreen } from './ui/collection';
 import { LeaderboardScreen, ModeratorScreen, ProfileScreen } from './ui/profile';
@@ -128,6 +131,12 @@ menu.onChange = () => kv.setItem(MENU_KEY, JSON.stringify(menu.snapshot()));
 // The player's account: level, loot boxes, unlocks, and the shared character collection.
 const account = new Account(store, baseCfg, kv);
 menu.tableLocked = (v) => !account.tableUnlocked(v);
+menu.careerAllowed = () => account.careerAllowed;
+menu.careerInfo = () => {
+  const s = account.career;
+  if (!s) return null;
+  return { next: s.beaten < LADDER.length ? LADDER[s.beaten].name : 'The Master (again)', rung: s.beaten, total: LADDER.length, level: careerLevel(s.xp).level, points: pointsLeft(s) };
+};
 // The player's picks (table, characters, team), remembered in this browser.
 const selection = loadSelection(kv.getItem(SELECTION_KEY));
 const saveSelection = () => {
@@ -462,6 +471,8 @@ function recordGame(): void {
     record.finishedAt = new Date().toISOString();
   }
   store.matches.save(record);
+  // A career match counts for the career only.
+  if (game.cfg.career) return recordCareer(game);
   const side = game.cfg.players.mode === 'coop' ? 'A' : (game.cfg.players.mySide ?? 'A');
   // A line-up with no human on your side (CPUs only) earns nothing.
   if (game.cfg.players.mode === 'custom' && allCpu(game.cfg, side)) {
@@ -626,6 +637,14 @@ function menuExtras(): MenuExtras {
       return sp;
     }),
     tableArt: tableArt(theme, cfg.design),
+    career: menu.career && account.career
+      ? (() => {
+          const s = account.career!;
+          const lv = careerLevel(s.xp);
+          const nu = nextUnlock(s);
+          return { level: lv.level, into: lv.into, span: lv.span, next: nu ? `Next unlock: ${nu.name} at level ${nu.level}` : 'Everything on the road is unlocked', points: pointsLeft(s) };
+        })()
+      : null,
     cupLine: `${CUP_STYLES.find((x) => x.id === cupLook().style)?.name ?? ''} · ${DRINKS.find((x) => x.id === cupLook().drink)?.name ?? ''}`,
     otherTeam: (() => {
       const other = otherPinnedFor(cfg, selection, cfg.players.mode === 'coop' || cfg.players.partner ? account.everyone() : account.usable(), pins);
@@ -759,7 +778,112 @@ const tablePicker = new TablePicker(
     spot: () => menu.settingSpot(),
     setSpot: (k) => menu.setSettingSpot(k),
   },
+  // In a career only what its levels have unlocked can be picked.
+  () => {
+    const s = account.career;
+    if (!menu.career || !s) return {};
+    return {
+      table: (d: string) => !careerUnlocked(s, 'table', d),
+      cup: (id: string) => !careerUnlocked(s, 'cup', id),
+      drink: (id: string) => !careerUnlocked(s, 'drink', id),
+      setting: (name: string) => !careerUnlocked(s, 'setting', name),
+      why: 'Unlocks as your career levels up',
+    };
+  },
 );
+
+// ------------------------------------------------------------------ Road to Masters
+const CAREER_STATS_NOTE = 'Career stats start at 1 and grow with your levels: spend points in My player.';
+const careerScreens = new CareerScreens(overlay, account, {
+  next: () => startCareerMatch(),
+  editLook: () => {
+    const s = account.career;
+    const c = s && careerCharacter(s);
+    if (!s || !c) return toMenu();
+    openPanel(() =>
+      characters.editWith(c, (done) => (account.setCareer(withLook(account.career!, done)), careerScreens.showPlayer()), () => careerScreens.showPlayer(), null, CAREER_STATS_NOTE),
+    );
+  },
+  back: () => toMenu(),
+  restart: () => {
+    account.setCareer(null);
+    leaveCareer();
+    toMenu('Career deleted.');
+  },
+});
+/** The free-play cup look, put aside while a career shows only its unlocked cups and drinks. */
+let freeLook: ReturnType<typeof cupLook> | null = null;
+function enterCareer(): void {
+  const s = account.career;
+  if (!s) return;
+  menu.career = true;
+  menu.tableLocked = (v) => !careerUnlocked(s, 'table', v) || !account.tableUnlocked(v);
+  const look = cupLook();
+  if (!careerUnlocked(s, 'cup', look.style) || !careerUnlocked(s, 'drink', look.drink)) {
+    freeLook = look;
+    setCupLook({ ...look, style: careerUnlocked(s, 'cup', look.style) ? look.style : 'clear', drink: careerUnlocked(s, 'drink', look.drink) ? look.drink : 'water' });
+  }
+}
+function leaveCareer(): void {
+  const wanted = menu.careerWanted;
+  menu.career = false;
+  menu.careerWanted = wanted && !!account.career && account.careerAllowed;
+  menu.tableLocked = (v) => !account.tableUnlocked(v);
+  if (freeLook) setCupLook(freeLook);
+  freeLook = null;
+}
+/** Start a career: make the career character (all stats 1), then the career begins. */
+function createCareer(): void {
+  const base = { ...newCharacter(''), stats: { accuracy: 1, power: 1, spin: 1, serve: 1, saves: 1 } };
+  openPanel(() =>
+    characters.editWith(
+      base,
+      (c) => {
+        account.setCareer(newCareer(c));
+        enterCareer();
+        toMenu(`Welcome to the Road to Masters, ${c.name}.`);
+      },
+      () => toMenu(),
+      null,
+      CAREER_STATS_NOTE,
+    ),
+  );
+}
+/** The next match on the ladder: you (1v1) against the next opponent, on an unlocked table. */
+function startCareerMatch(): void {
+  const s = account.career;
+  const me = s && careerCharacter(s);
+  if (!s || !me) return toMenu();
+  const rung = Math.min(s.beaten, LADDER.length - 1);
+  const opp = opponentCharacter(rung, me);
+  const cfg = menu.config(baseCfg);
+  cfg.teamSize = 1;
+  cfg.players = { mode: 'coop', cpu: LADDER[rung].cpu, mySide: 'A' };
+  cfg.matchFormat = 'single';
+  cfg.view = 'behindA';
+  if (!careerUnlocked(s, 'table', cfg.design)) cfg.design = 'plain';
+  if (cfg.moon && !careerUnlocked(s, 'setting', 'Moon')) {
+    applyMoon(cfg, false);
+    cfg.venue = 'saints';
+  }
+  cfg.career = { rung };
+  startMatch(cfg, quickRoster([me, opp], 1, Math.random, { 'A-left': me, 'A-right': me, 'B-left': opp, 'B-right': opp }));
+}
+/** A career match ended: its XP, levels and unlocks, and climbing the ladder. */
+function recordCareer(g: Game): void {
+  const s = account.career;
+  if (!s || !g.cfg.career) return;
+  const won = g.engine.peek().winner === 'A';
+  const sinks = lastStats?.A.sinks ?? 0;
+  const res = applyCareerResult(s, won, sinks);
+  account.setCareer(res.save);
+  const opp = LADDER[g.cfg.career.rung]?.name ?? 'them';
+  const bits = [`Road to Masters: +${res.xp} XP`];
+  if (res.climbed) bits.push(`you beat ${opp}!`);
+  if (res.levelsGained) bits.push(`LEVEL ${careerLevel(res.save.xp).level}! +${res.levelsGained * POINTS_PER_LEVEL} stat points`);
+  if (res.unlocked.length) bits.push(`unlocked ${res.unlocked.map((u) => u.name).join(', ')}`);
+  xpNote = bits.join(' · ');
+}
 const characterPicker = new CharacterPicker(overlay, () => menu.config(baseCfg), account, selection, saveSelection, () => toMenu());
 
 function runMenuAction(action: MenuAction): void {
@@ -802,6 +926,22 @@ function runMenuAction(action: MenuAction): void {
       return;
     case 'rules':
       return openPanel(() => rulesScreen.show());
+    case 'careerToggle':
+      if (!account.careerAllowed) return flash('Road to Masters is in development: coming soon');
+      if (menu.career) {
+        leaveCareer();
+        menu.careerWanted = false;
+        menu.onChange();
+        return;
+      }
+      if (!account.career) return createCareer();
+      return enterCareer();
+    case 'careerNext':
+      return startCareerMatch();
+    case 'careerLadder':
+      return openPanel(() => careerScreens.showLadder());
+    case 'careerPlayer':
+      return openPanel(() => careerScreens.showPlayer());
     case 'help':
       return openPanel(() => showHelp());
   }
@@ -858,6 +998,11 @@ function frame(dt: number): void {
     drawBackdrop(dt);
     drawHelp(ctx, theme, view);
     return;
+  }
+  // Career mode follows the account: back on once it says the player may (and has a save), off if not.
+  if (screen === 'menu') {
+    if (menu.career && (!account.careerAllowed || !account.career)) leaveCareer();
+    else if (!menu.career && menu.careerWanted && account.careerAllowed && account.career) enterCareer();
   }
   if (screen === 'menu') {
     for (const code of keyboard.presses()) {
