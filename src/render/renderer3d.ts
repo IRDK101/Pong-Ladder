@@ -56,52 +56,105 @@ function homeSpot(game: Game, p: PlayerId): Vec3 {
 
 function standSpot(game: Game, p: PlayerId): Vec3 {
   const home = homeSpot(game, p);
-  const y = stances.get(game)?.y[stanceKey(game, p)];
-  return y === undefined ? home : { ...home, y };
+  const st = stances.get(game);
+  const key = stanceKey(game, p);
+  if (!st || st.y[key] === undefined) return home;
+  const forward = p.team === 'A' ? 1 : -1;
+  return { x: home.x + (st.x[key] ?? 0) * forward, y: st.y[key], z: home.z + (st.bob[key] ?? 0) };
 }
 
 /**
- * Players move instead of jumping (drawing only: play is unchanged). The player
- * due to hit shuffles toward where the ball will reach their end and drifts back
- * once it has gone; a lone 1v1 player walks over to the half they serve from.
+ * Players move instead of standing still (drawing only: play is unchanged).
+ * - The player due to hit shuffles across toward where the ball will reach
+ *   their end, steps back for lobs and fast balls and in for short ones.
+ * - Their partner drifts a little toward the play, in support.
+ * - The team that just hit recovers toward its spot, following the ball a little.
+ * - Right after a hit the hitter lunges forward and settles back.
+ * - Waiting players sway gently, and everyone bobs as they walk.
+ * - A lone 1v1 player walks over to the half they serve from.
  * Eased in wall-clock time, so split screen and online mirrors move the same.
  */
-const stances = new WeakMap<Game, { at: number; y: Record<string, number> }>();
-const STANCE_REACH = 0.5;
+type Stance = { at: number; y: Record<string, number>; x: Record<string, number>; bob: Record<string, number>; walk: Record<string, number> };
+const stances = new WeakMap<Game, Stance>();
+const STANCE_REACH = 0.7;
 /** In 1v1 the one player is shown as either teammate: keep one position per team. */
 const stanceKey = (game: Game, p: PlayerId) => (game.solo ? p.team : `${p.team}-${p.side}`);
 function updateStances(game: Game): void {
   const now = performance.now() / 1000;
   let s = stances.get(game);
-  if (!s) stances.set(game, (s = { at: now, y: {} }));
+  if (!s) stances.set(game, (s = { at: now, y: {}, x: {}, bob: {}, walk: {} }));
   const dt = Math.min(0.1, Math.max(0, now - s.at));
   s.at = now;
   const L = game.cfg.table.length;
   const ball = game.ball;
   const bp = game.ballShown();
+  const flying = ball.status === 'flying';
   for (const p of game.shownPlayers()) {
     const key = stanceKey(game, p);
     const home = homeSpot(game, p).y;
     const lane = game.playerSpot(p).y;
-    let shift = 0;
     const active = game.activePlayer(p.team);
     const end = p.team === 'A' ? 0 : L;
-    const coming = ball.status === 'flying' && (p.team === 'A' ? ball.vel.x < -0.05 : ball.vel.x > 0.05);
-    if (coming && active && active.side === p.side) {
+    const coming = flying && (p.team === 'A' ? ball.vel.x < -0.05 : ball.vel.x > 0.05);
+    const going = flying && !coming;
+    const due = !!active && active.side === p.side;
+    const phase = (p.team === 'A' ? 0 : 2) + (p.side === 'left' ? 0 : 1.3);
+    let shift = 0;
+    let depth = 0;
+    let chasing = false;
+    if (coming) {
       const t = Math.max(0, (end - bp.x) / ball.vel.x);
       const y = bp.y + ball.vel.y * Math.min(t, 1.5);
-      shift = Math.max(-STANCE_REACH, Math.min(STANCE_REACH, (y - lane) * 0.9));
+      if (due || game.solo) {
+        chasing = true;
+        shift = Math.max(-STANCE_REACH, Math.min(STANCE_REACH, (y - lane) * 0.95));
+        // Back for a lob or a fast ball, in for a short one.
+        const lob = Math.max(0, ball.vel.z) > 2.2;
+        const fast = Math.abs(ball.vel.x) > 5.5;
+        const short = Math.abs(bp.x - end) < L * 0.3 && ball.vel.z < 0;
+        depth = lob ? -0.28 : fast ? -0.18 : short ? 0.16 : -0.05;
+      } else {
+        // The partner leans toward the play.
+        shift = Math.max(-0.25, Math.min(0.25, (y - lane) * 0.25));
+        depth = -0.05;
+      }
+    } else if (going) {
+      // Just hit: follow the ball across a little while recovering.
+      shift = Math.max(-0.15, Math.min(0.15, (bp.y - lane) * 0.15));
+    } else {
+      // Waiting: a gentle sway.
+      shift = Math.sin(now * 1.4 + phase) * 0.05;
+      depth = Math.sin(now * 0.9 + phase * 1.7) * 0.03;
     }
-    const target = home + shift;
+    // The follow-through: a quick lunge toward the table right after this player's hit.
+    const hitAt = game.hitTimes[`${p.team}-${p.side}`] ?? (game.solo ? Math.max(game.hitTimes[`${p.team}-left`] ?? -9, game.hitTimes[`${p.team}-right`] ?? -9) : undefined);
+    if (hitAt !== undefined) {
+      const since = (game.time - hitAt) / Math.max(0.2, game.cfg.physics.timeScale);
+      if (since >= 0 && since < 0.45) depth += 0.22 * Math.sin((since / 0.45) * Math.PI);
+    }
+    const targetY = home + shift;
     const cur = s.y[key];
     if (cur === undefined || dt <= 0) {
-      if (cur === undefined) s.y[key] = target;
+      if (cur === undefined) {
+        s.y[key] = targetY;
+        s.x[key] = depth;
+      }
       continue;
     }
     // Quick to chase the ball, slower to walk back; never faster than a brisk shuffle.
-    const rate = shift !== 0 ? 7 : 3;
-    const step = (target - cur) * (1 - Math.exp(-dt * rate));
-    s.y[key] = cur + Math.max(-3 * dt, Math.min(3 * dt, step));
+    const rate = chasing ? 8 : 3;
+    const step = (targetY - cur) * (1 - Math.exp(-dt * rate));
+    const ny = cur + Math.max(-3.2 * dt, Math.min(3.2 * dt, step));
+    const cx = s.x[key] ?? 0;
+    const nx = cx + (depth - cx) * (1 - Math.exp(-dt * 7));
+    // Walking bob: little hops in step with how fast they're moving.
+    const speed = Math.hypot(ny - cur, nx - cx) / Math.max(1e-3, dt);
+    const walk = (s.walk[key] ?? 0) + dt * Math.min(14, speed * 9);
+    s.walk[key] = walk;
+    const amp = Math.min(0.035, speed * 0.02);
+    s.bob[key] = Math.abs(Math.sin(walk)) * amp;
+    s.y[key] = ny;
+    s.x[key] = nx;
   }
 }
 
@@ -729,7 +782,7 @@ function calloutStyle(theme: Theme, word: string, q: number | null): { top: stri
 /**
  * The hit callout, above the hitter's head: the timing word in chunky pixel
  * letters pops in (steps up past full size, then settles), Perfect throws pixel
- * sparkles, a whiff shakes. The spin pair ("Backspin + Topspin") sits smaller
+ * sparkles, a whiff shakes. The spin pair ("Countered backspin") sits smaller
  * underneath. It then rises a little and blinks out.
  */
 function drawHitCallout(ctx: CanvasRenderingContext2D, theme: Theme, fb: NonNullable<Game['feedback']>, age: number, x: number, y: number, vp: Viewport, minY: number, maxY: number): void {

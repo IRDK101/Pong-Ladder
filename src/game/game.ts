@@ -1027,7 +1027,7 @@ export class Game {
     const t = this.aimTarget(team, this.aim[team], style);
     const spec: AimSpec = { x: t.x, y: t.y, z: t.cup ? this.cfg.physics.cupHeight : 0, forward: team === 'A' ? 1 : -1, lateness: off / w, spin, incoming: this.incomingSpin };
     const shot = computeHit(this.cfg, pacedStyle(this.cfg, style, rally.hits), from, spec, q, this.rng, stats, this.participant(player).passives);
-    // The spin pair: the ball's spin, then the spin of the return ("Backspin + Topspin").
+    // The spin pair: the ball's spin, then the spin of the return ("Countered backspin").
     const pair = spinPair(this.incomingSpin, spin);
     if (pair && this.feedback) this.feedback.label = `${timingLabel(q, off, w <= 0)} · ${pair}`;
     this.incomingSpin = spinOf(this.cfg, shot.fx);
@@ -1099,10 +1099,20 @@ export function incomingName(inc: IncomingSpin | null): string | null {
   return Math.abs(inc.top) >= Math.abs(inc.side) ? (inc.top > 0 ? 'Topspin' : 'Backspin') : 'Sidespin';
 }
 
-/** "Ball spin + return spin" for the hit callout, when the ball had spin (else null). */
+/**
+ * What the hitter did with the spin on the ball, for the hit callout (null when
+ * the ball had little): "Countered backspin" (the opposite spin), "More
+ * topspin" (the same), "Sidespin on topspin" (another), "Backspin ball" (none added).
+ */
 export function spinPair(inc: IncomingSpin | null, ret: SpinChoice | null): string | null {
   const a = incomingName(inc);
-  return a ? `${a} + ${ret ? SPIN_LABELS[ret.type] : 'No spin'}` : null;
+  if (!a) return null;
+  const low = a.toLowerCase();
+  if (!ret) return `${a} ball`;
+  const mine = SPIN_LABELS[ret.type];
+  if ((a === 'Backspin' && ret.type === 'top') || (a === 'Topspin' && ret.type === 'back')) return `Countered ${low}`;
+  if (mine === a) return `More ${low}`;
+  return `${mine} on ${low}`;
 }
 
 function withSpin(label: string, q: number | null, spin: SpinChoice | null): string {

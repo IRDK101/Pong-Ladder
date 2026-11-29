@@ -1,7 +1,7 @@
 // Settings (saved in this browser): sound volume, how fast the aim marker
 // moves, and full screen. Small things each player sets once for themselves.
 
-import { setVolume, sfx, VOLUMES } from '../audio';
+import { MUSIC_LEVELS, setMusicLevel, setVolume, sfx, VOLUMES } from '../audio';
 import { h, type Overlay } from './dom';
 
 export type AimPace = 'slow' | 'normal' | 'fast';
@@ -10,6 +10,8 @@ export const AIM_PACE: Record<AimPace, number> = { slow: 0.75, normal: 1, fast: 
 export interface Prefs {
   /** Index into VOLUMES (0 = off). */
   volume: number;
+  /** Menu music: index into MUSIC_LEVELS (0 = off). */
+  music: number;
   aim: AimPace;
   /** Mobile mode: touch controls and one-player modes. Auto turns it on for phones and tablets. */
   mobile: 'auto' | 'on' | 'off';
@@ -18,12 +20,13 @@ export interface Prefs {
 }
 
 export const PREFS_KEY = 'dartmouth-pong/prefs/v1';
-export const DEFAULT_PREFS: Prefs = { volume: 2, aim: 'normal', mobile: 'auto', leftHanded: false };
+export const DEFAULT_PREFS: Prefs = { volume: 2, music: 1, aim: 'normal', mobile: 'auto', leftHanded: false };
 
 export function cleanPrefs(v: unknown): Prefs {
   const o = (v ?? {}) as Partial<Prefs>;
   return {
     volume: typeof o.volume === 'number' && VOLUMES[o.volume] !== undefined ? o.volume : DEFAULT_PREFS.volume,
+    music: typeof o.music === 'number' && MUSIC_LEVELS[o.music] !== undefined ? o.music : DEFAULT_PREFS.music,
     aim: o.aim === 'slow' || o.aim === 'fast' ? o.aim : 'normal',
     mobile: o.mobile === 'on' || o.mobile === 'off' ? o.mobile : 'auto',
     leftHanded: o.leftHanded === true,
@@ -96,6 +99,10 @@ export class SettingsScreen {
           p.volume = v;
           setVolume(VOLUMES[v]);
           sfx.hit(1);
+        }),
+        choice('Music', 'Plays on the menus (a placeholder tune for now)', [[0, 'Off'], [1, 'Low'], [2, 'Medium'], [3, 'High']] as [number, string][], p.music, (v) => {
+          p.music = v;
+          setMusicLevel(MUSIC_LEVELS[v]);
         }),
         choice('Aim speed', 'How fast the marker moves (Shift still slows it)', [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']] as [AimPace, string][], p.aim, (v) => (p.aim = v)),
         full,

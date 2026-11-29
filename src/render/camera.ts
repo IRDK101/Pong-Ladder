@@ -87,8 +87,11 @@ export function projectPolygon(cam: Camera, pts: Vec3[]): { x: number; y: number
 
 /** How much closer the cameras frame the table (1 = normal; phones zoom in a little). */
 let zoom = 1;
-export function setCameraZoom(z: number): void {
+const tilt = { frac: 0.1, down: 0.25 };
+export function setCameraZoom(z: number, frac?: number, down?: number): void {
   zoom = Math.max(0.5, Math.min(2, z));
+  if (frac !== undefined) tilt.frac = frac;
+  if (down !== undefined) tilt.down = down;
 }
 
 /** The behind-the-shoulders camera for a team, sized to a viewport. */
@@ -96,8 +99,12 @@ export function teamCamera(cfg: GameConfig, team: TeamId, width: number, height:
   const { length: L, width: W } = cfg.table;
   const c = cfg.camera;
   const back = team === 'A' ? -c.behind : L + c.behind;
-  const look = team === 'A' ? L * c.lookAt : L * (1 - c.lookAt);
-  return lookAt({ x: back, y: W / 2, z: c.height }, { x: look, y: W / 2, z: c.lookHeight }, c.fovY / zoom, width, height);
+  // Zoomed in (mobile), the camera also aims nearer and lower, so the whole table stays in frame
+  // instead of the near cups dropping off the bottom.
+  const z = zoom - 1;
+  const frac = c.lookAt - tilt.frac * z;
+  const look = team === 'A' ? L * frac : L * (1 - frac);
+  return lookAt({ x: back, y: W / 2, z: c.height }, { x: look, y: W / 2, z: c.lookHeight - tilt.down * z }, c.fovY / zoom, width, height);
 }
 
 /** Aim-key frame matching a camera: screen-up and screen-right on the table plane. */

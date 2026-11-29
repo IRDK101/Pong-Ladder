@@ -221,8 +221,10 @@ describe('paddle spin vs ball spin', () => {
 import { spinPair } from '../src/game/game';
 describe('the spin callout', () => {
   it('names the ball spin, then the return spin', () => {
-    expect(spinPair({ top: -0.8, side: 0 }, { type: 'top', dir: 1 })).toBe('Backspin + Topspin');
-    expect(spinPair({ top: 0.1, side: 0.9 }, null)).toBe('Sidespin + No spin');
+    expect(spinPair({ top: -0.8, side: 0 }, { type: 'top', dir: 1 })).toBe('Countered backspin');
+    expect(spinPair({ top: 0.8, side: 0 }, { type: 'top', dir: 1 })).toBe('More topspin');
+    expect(spinPair({ top: 0.8, side: 0 }, { type: 'side', dir: 1 })).toBe('Sidespin on topspin');
+    expect(spinPair({ top: 0.1, side: 0.9 }, null)).toBe('Sidespin ball');
     expect(spinPair({ top: 0.05, side: 0 }, { type: 'back', dir: 1 })).toBeNull();
     expect(spinPair(null, null)).toBeNull();
   });

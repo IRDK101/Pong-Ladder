@@ -33,7 +33,7 @@ import { matchXp } from './progress/unlocks';
 import { participantFrom } from './ui/prematch';
 import { ProfileEditor } from './ui/profileEdit';
 import { cleanCupLook, CUP_STYLES, cupLook, DRINKS, setCupLook } from './render/cups';
-import { GameSounds, setVolume, sfx, unlockAudio, VOLUMES } from './audio';
+import { GameSounds, MUSIC_LEVELS, playMusic, setMusicLevel, setVolume, sfx, stopMusic, unlockAudio, VOLUMES } from './audio';
 import { AIM_PACE, cleanPrefs, DEFAULT_PREFS, PREFS_KEY, SettingsScreen, toggleFullscreen, type Prefs } from './ui/settings';
 import { CharacterPicker, loadSelection, mySlots, otherPinnedFor, otherSlots, pinnedFor, playersLabel, SELECTION_KEY, TablePicker } from './ui/picker';
 import { showBackup } from './ui/backup';
@@ -261,6 +261,7 @@ let debugInputs: ((g: Game) => Record<TeamId, TeamInput>) | null = null;
 if (location.hash === '#debug') {
   (window as unknown as { __pong: unknown }).__pong = {
     game: () => game,
+    zoom: (z: number, f?: number, d?: number) => setCameraZoom(z, f, d),
     screen: () => screen,
     store,
     get account() {
@@ -673,7 +674,7 @@ function applyMobile(): void {
   touch.setMode(on);
   menu.mobile = on;
   setTouchHud(on);
-  setCameraZoom(on ? 1.18 : 1);
+  setCameraZoom(on ? 1.45 : 1);
   if (!on) setSceneInset(0, 0);
   touchLayoutKey = '';
 }
@@ -692,6 +693,7 @@ function applyPrefs(): void {
   kv.setItem(PREFS_KEY, JSON.stringify(prefs));
   applyMobile();
   setVolume(VOLUMES[prefs.volume]);
+  setMusicLevel(MUSIC_LEVELS[prefs.music]);
   baseCfg.hitting.aimSpeed = BASE_AIM_SPEED * AIM_PACE[prefs.aim];
   // A match in progress takes the new aim speed too.
   if (game) game.cfg.hitting.aimSpeed = baseCfg.hitting.aimSpeed;
@@ -703,6 +705,7 @@ const sounds = new GameSounds();
 // Sound needs a first key press or click; M mutes, F switches full screen.
 let unmuteTo = prefs.volume || DEFAULT_PREFS.volume;
 window.addEventListener('pointerdown', unlockAudio, true);
+window.addEventListener('touchend', unlockAudio, true);
 window.addEventListener(
   'keydown',
   (e) => {
@@ -809,6 +812,9 @@ function drawBackdrop(dt: number): void {
 }
 
 function frame(dt: number): void {
+  // Menu music on the menus (and the screens opened from them), not during a match.
+  if (screen === 'menu' || screen === 'panel' || screen === 'help') playMusic();
+  else stopMusic();
   // Touch controls: during a match (not while paused), and just HIT and MENU on the end screens.
   const inMatch = screen === 'playing' || screen === 'gameEnd' || screen === 'matchEnd';
   touch.show(inMatch && !(screen === 'playing' && paused), screen !== 'playing');

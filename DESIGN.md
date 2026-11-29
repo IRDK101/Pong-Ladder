@@ -1248,3 +1248,33 @@ penalty picks, dark "Wait" otherwise), the columns are dark wood planks with
 a gold-trimmed edge, and the players' names sit in the space above the aim
 pad. Only the referee's fading note shows over the game. Style buttons drop a
 trailing "hit" from the name so it fits ("Flat fast").
+
+## Version 2.13
+
+**Bigger table on phones.** Mobile mode's camera zooms in further (1.45x, up
+from 1.18x) and, as it zooms, aims a little nearer and lower
+(`setCameraZoom` tilt), so the whole table fills the middle of the screen
+with the near cups still in view and the opponents visible behind.
+
+**Sound.** The effects were redone to sound more like the real thing: a
+hollow paddle "tock" (ringing a little on a perfect hit), a short wooden
+"tik" for table bounces, a plastic "tok" with a rattle off a cup's rim, and a
+plunk with bubbles and a chime for a sink. A placeholder menu tune plays on
+the menus and the screens opened from them, and fades out when a match
+starts: a relaxed basement-bar groove (kick, brushy hats, walking bass, soft
+chords, a sparse plucked melody) over Am7 - D9 - Gmaj7 - Cmaj7, made with Web
+Audio like the effects. Settings has a Music volume (Off / Low / Medium /
+High; Low by default); M still mutes everything. Audio also unlocks on a
+touch for phones.
+
+**Players move more.** Still drawing only: the player due to hit shuffles
+further toward where the ball is headed (up to 0.7 m), steps back for lobs and
+fast balls and in for short ones; the partner leans toward the play; the team
+that just hit follows the ball a little while recovering; the hitter lunges
+forward on the follow-through; waiting players sway; everyone bobs as they
+walk.
+
+**Fixes and polish.** The spin callout no longer reads like a contradiction:
+"Countered backspin" (opposite spin), "More topspin" (the same), "Sidespin on
+topspin" (another) or "Backspin ball" (none added), instead of "Backspin +
+Topspin".
