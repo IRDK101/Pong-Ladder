@@ -164,21 +164,21 @@ const RULES_Y = 470;
 
 type Box = { x: number; y: number; w: number; h: number };
 const RECTS: Record<RowId, Box> = {
-  players: { x: LX, y: 228, w: LW, h: 30 },
-  cpu: { x: LX, y: 263, w: LW, h: 30 },
-  playingAs: { x: LX, y: 298, w: LW, h: 46 },
-  table: { x: LX, y: 349, w: LW, h: 46 },
+  players: { x: LX, y: 232, w: LW, h: 30 },
+  cpu: { x: LX, y: 267, w: LW, h: 30 },
+  playingAs: { x: LX, y: 302, w: LW, h: 46 },
+  table: { x: LX, y: 353, w: LW, h: 46 },
   speed: { x: LX, y: RULES_Y, w: LW, h: 46 },
   rules: { x: LX, y: RULES_Y + 52, w: LW, h: 42 },
   collection: { x: RX, y: 40, w: RW, h: 132 },
-  quick: { x: RX, y: 228, w: RW, h: 44 },
-  draft: { x: RX, y: 277, w: RW, h: 44 },
-  online: { x: RX, y: 326, w: RW, h: 44 },
-  characters: { x: RX, y: 412, w: RW, h: 28 },
-  account: { x: RX, y: 443, w: RW, h: 28 },
-  leaderboard: { x: RX, y: 474, w: RW, h: 28 },
-  help: { x: RX, y: 505, w: RW, h: 28 },
-  settings: { x: RX, y: 536, w: RW, h: 28 },
+  quick: { x: RX, y: 226, w: RW, h: 44 },
+  draft: { x: RX, y: 275, w: RW, h: 44 },
+  online: { x: RX, y: 324, w: RW, h: 44 },
+  characters: { x: RX, y: 434, w: RW, h: 28 },
+  account: { x: RX, y: 465, w: RW, h: 28 },
+  leaderboard: { x: RX, y: 496, w: RW, h: 28 },
+  help: { x: RX, y: 527, w: RW, h: 28 },
+  settings: { x: RX, y: 558, w: RW, h: 28 },
 };
 
 // Portrait (phones): one column on a 560-wide design — progress, play, match, rules, more.
@@ -186,41 +186,41 @@ const PX = 28;
 const PW = 504;
 const PORTRAIT: Record<RowId, Box> = {
   collection: { x: PX, y: 200, w: PW, h: 132 },
-  quick: { x: PX, y: 372, w: PW, h: 46 },
-  draft: { x: PX, y: 424, w: PW, h: 46 },
-  online: { x: PX, y: 476, w: PW, h: 46 },
-  players: { x: PX, y: 564, w: PW, h: 32 },
-  cpu: { x: PX, y: 601, w: PW, h: 32 },
-  playingAs: { x: PX, y: 638, w: PW, h: 46 },
-  table: { x: PX, y: 689, w: PW, h: 46 },
-  speed: { x: PX, y: 778, w: PW, h: 46 },
-  rules: { x: PX, y: 830, w: PW, h: 42 },
-  characters: { x: PX, y: 914, w: PW, h: 32 },
-  account: { x: PX, y: 950, w: PW, h: 32 },
-  leaderboard: { x: PX, y: 986, w: PW, h: 32 },
-  help: { x: PX, y: 1022, w: PW, h: 32 },
-  settings: { x: PX, y: 1058, w: PW, h: 32 },
+  quick: { x: PX, y: 384, w: PW, h: 46 },
+  draft: { x: PX, y: 436, w: PW, h: 46 },
+  online: { x: PX, y: 488, w: PW, h: 46 },
+  players: { x: PX, y: 594, w: PW, h: 32 },
+  cpu: { x: PX, y: 631, w: PW, h: 32 },
+  playingAs: { x: PX, y: 668, w: PW, h: 46 },
+  table: { x: PX, y: 719, w: PW, h: 46 },
+  speed: { x: PX, y: 825, w: PW, h: 46 },
+  rules: { x: PX, y: 877, w: PW, h: 42 },
+  characters: { x: PX, y: 979, w: PW, h: 32 },
+  account: { x: PX, y: 1015, w: PW, h: 32 },
+  leaderboard: { x: PX, y: 1051, w: PW, h: 32 },
+  help: { x: PX, y: 1087, w: PW, h: 32 },
+  settings: { x: PX, y: 1123, w: PW, h: 32 },
 };
 
 // Short landscape screens (phones turned sideways, small windows): no logo and no key legend,
 // the Collection card shrinks to one row, and everything else is bigger.
-const SH = 430;
+const SH = 436;
 const SHORT: Record<RowId, Box> = {
-  players: { x: LX, y: 44, w: LW, h: 32 },
-  cpu: { x: LX, y: 81, w: LW, h: 32 },
-  playingAs: { x: LX, y: 118, w: LW, h: 46 },
-  table: { x: LX, y: 169, w: LW, h: 46 },
-  speed: { x: LX, y: 262, w: LW, h: 46 },
-  rules: { x: LX, y: 314, w: LW, h: 44 },
-  quick: { x: RX, y: 44, w: RW, h: 44 },
-  draft: { x: RX, y: 93, w: RW, h: 44 },
-  online: { x: RX, y: 142, w: RW, h: 44 },
-  characters: { x: RX, y: 232, w: RW, h: 30 },
-  account: { x: RX, y: 266, w: RW, h: 30 },
-  leaderboard: { x: RX, y: 300, w: RW, h: 30 },
-  help: { x: RX, y: 334, w: RW, h: 30 },
-  settings: { x: RX, y: 368, w: RW, h: 30 },
-  collection: { x: LX, y: 384, w: LW, h: 30 },
+  players: { x: LX, y: 46, w: LW, h: 32 },
+  cpu: { x: LX, y: 83, w: LW, h: 32 },
+  playingAs: { x: LX, y: 120, w: LW, h: 46 },
+  table: { x: LX, y: 171, w: LW, h: 46 },
+  speed: { x: LX, y: 276, w: LW, h: 46 },
+  rules: { x: LX, y: 328, w: LW, h: 42 },
+  quick: { x: RX, y: 46, w: RW, h: 44 },
+  draft: { x: RX, y: 95, w: RW, h: 44 },
+  online: { x: RX, y: 144, w: RW, h: 44 },
+  characters: { x: RX, y: 250, w: RW, h: 30 },
+  account: { x: RX, y: 284, w: RW, h: 30 },
+  leaderboard: { x: RX, y: 318, w: RW, h: 30 },
+  help: { x: RX, y: 352, w: RW, h: 30 },
+  settings: { x: RX, y: 386, w: RW, h: 30 },
+  collection: { x: LX, y: 396, w: LW, h: 28 },
 };
 
 /** Which home-screen layout: the full landscape design, the tall phone one, or the short landscape one. */
@@ -863,16 +863,13 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
     ctx.save();
     ctx.globalAlpha = e;
     ctx.translate(0, (1 - e) * 18);
-    pixelFrame(ctx, x0 - 16, y0 - 32, x1 - x0 + 32, y1 - y0 + 48, { edge: c.uiEdge, fill: m.panel, accent: m.accent, ink: c.ink });
-    // The heading on a dark strip with a gold rule under it, drawn in as the panel arrives.
-    const hw = pixelTypeWidth(g.title, 2) + 14;
-    ctx.fillStyle = c.ink;
-    ctx.fillRect(x0 - 4, y0 - 26, hw, 20);
+    pixelFrame(ctx, x0 - 16, y0 - 40, x1 - x0 + 32, y1 - y0 + 56, { edge: c.uiEdge, fill: m.panel, accent: m.accent, ink: c.ink });
+    // The heading, then a gold rule under it (clear of the letters), drawn in as the panel arrives.
+    heading(g.title, x0 + 2, y0 - 25);
     ctx.fillStyle = m.accent;
-    ctx.fillRect(x0 - 4, y0 - 7, (x1 - x0 + 8) * e, 2);
-    ctx.fillStyle = 'rgba(255, 209, 102, 0.35)';
-    ctx.fillRect(x0 - 4, y0 - 5, (x1 - x0 + 8) * e, 1);
-    heading(g.title, x0 + 2, y0 - 18);
+    ctx.fillRect(x0 - 4, y0 - 10, (x1 - x0 + 8) * e, 2);
+    ctx.fillStyle = 'rgba(255, 209, 102, 0.3)';
+    ctx.fillRect(x0 - 4, y0 - 8, (x1 - x0 + 8) * e, 1);
     ctx.restore();
   });
   /** A row's entrance (after its panel), as alpha and a slide. */
@@ -1203,11 +1200,11 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
 
   function drawNotes(): void {
   if (short) {
-    if (note) pxText(ctx, note, RX, 418, 1, INK.gold, 'left', RW);
+    if (note) pxText(ctx, note, LX, 432, 1, INK.gold, 'left', LW);
     return;
   }
   if (portrait) {
-    pxText(ctx, note || 'Tap a row to choose.', PX, 1130, 1, INK.dim, 'left', PW);
+    pxText(ctx, note || 'Tap a row to choose.', PX, 1183, 1, INK.dim, 'left', PW);
     return;
   }
   // Controls legend.
@@ -1558,7 +1555,7 @@ export function drawEndScreen(ctx: CanvasRenderingContext2D, theme: Theme, scree
 
 export const HELP: [string, string][] = [
   ['Keys', 'Team A: WASD to aim, Space to hit.  Team B: arrow keys to aim, Enter to hit.  Press Q / E (Team A) or . / / (Team B) to hit with a character\u2019s other hit styles (no need for the hit key). Esc pauses (R restarts from the pause card, or rematches after a match).'],
-  ['Aim', 'The marker on the table is where your shot will land, and it stays where you leave it. Hold Shift (left Shift for WASD, right Shift for the arrows) to move it slowly for fine adjustments. Up/down is deeper/shorter, left/right is across. It stops at the table’s edges (and, when serving, at the edges of the quarter you serve into). To sink a cup, put the marker right over it: among the cups an arrow floats over it so you can still see where it is.'],
+  ['Aim', 'The marker on the table is where your shot will land, and it stays where you leave it. Hold Shift (left Shift for WASD, right Shift for the arrows) to move it slowly for fine adjustments. Up/down is deeper/shorter, left/right is across. It stops at the table’s edges (and, when serving, at the edges of the quarter you serve into). To sink a cup, put the marker right over it: among the cups a thin line rises from it so you can still see where it is.'],
   ['Hit', 'After the ball bounces on your side, a colored ring closes in on a white ring around the ball. Hit as they meet: yellow is early, green is right, red is late. Early hits land short, late ones long, and the further from perfect, the less accurate the shot. Fast balls, long rallies and balls far from you leave less time.'],
   ['Spin', 'Once the rings appear, your marker flashes: your aim is locked. The direction you hold as you hit adds spin: forward = topspin, back = backspin, sideways = sidespin. Works on serves too. Spin on the ball you return pushes your shot (topspin long, backspin short, sidespin wide) unless you hit the opposite spin to cancel it; the same spin adds to yours.'],
   ['Serve', 'Hit to toss, then hit again as the rings meet. The ball must bounce once on your side, then land in the diagonal quarter. Two serves off the table cost half a cup. A serve that hits the other team\u2019s cups also costs half a cup, and they pick which one.'],

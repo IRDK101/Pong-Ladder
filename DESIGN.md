@@ -1162,8 +1162,9 @@ logo, a one-line Collection row and bigger rows.
 **Aim stays on the table.** The crosshair stops at the table's edges as if
 against a wall: in a rally it can't leave the opponents' half, and when
 serving it can't leave the diagonal quarter the serve must land in. Among the
-cups, where the cups hide it, a pixel arrow on a dotted pole floats over the
-crosshair in the same color (it flashes with it once the shot is locked).
+cups, where the cups hide it, a thin, mostly see-through line rises from the
+crosshair's center to just above the rims, with a small dot on top, in the
+crosshair's color (it flashes with it once the shot is locked).
 Default aim speed is down from 2.0 to 1.85 of the full range per second.
 
 **Stats matter more.** Every stat effect's range is about 35% wider around the

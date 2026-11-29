@@ -556,8 +556,8 @@ function drawAim(h: CanvasRenderingContext2D, theme: Theme, game: Game, cam: Cam
 
 /**
  * A beacon over the crosshair while it's among the cups (where the cups hide
- * it): a dotted pole up from the aim point and a pixel arrow above the rims,
- * in the crosshair's color, drawn over the cups.
+ * it): a thin, mostly see-through line rising from the crosshair's center to
+ * just above the rims, with a small dot at the top, in the crosshair's color.
  */
 function drawAimBeacon(h: CanvasRenderingContext2D, theme: Theme, game: Game, cam: Camera, team: TeamId): void {
   const cfg = game.cfg;
@@ -570,36 +570,33 @@ function drawAimBeacon(h: CanvasRenderingContext2D, theme: Theme, game: Game, ca
   const locked = game.aimLocked(team);
   const flash = locked && Math.floor(game.time * 16) % 2 === 0;
   const col = flash ? theme.colors.lockFlash : team === 'A' ? theme.colors.aimA : theme.colors.aimB;
-  const dark = theme.colors.ink;
-  const H = cfg.physics.cupHeight;
-  const bob = locked ? 0 : Math.sin(game.time * 5) * 0.008;
-  const foot = project(cam, { x: t.x, y: t.y, z: H * 0.5 });
-  const top = project(cam, { x: t.x, y: t.y, z: H + 0.07 + bob });
-  const unitRef = project(cam, { x: t.x, y: t.y + 0.016, z: H + 0.07 });
-  if (!foot || !top || !unitRef) return;
-  // One "pixel" of the arrow, sized with the view so it reads at any distance.
-  const u = Math.max(3, Math.min(6, Math.round(Math.hypot(unitRef.x - top.x, unitRef.y - top.y))));
-  const cx = Math.round(top.x);
-  const cy = Math.round(top.y);
-  // Dotted pole from the arrow's tip down toward the aim point.
-  const steps = Math.max(1, Math.floor((foot.y - cy) / (u * 2)));
-  for (let i = 1; i < steps; i++) {
-    const y = cy + i * u * 2;
-    h.fillStyle = dark;
-    h.fillRect(cx - Math.ceil(u / 2) - 1, y - 1, u + 2, u + 2);
-    h.fillStyle = col;
-    h.fillRect(cx - Math.ceil(u / 2), y, u, u);
-  }
-  // A downward pixel arrow: rows 7, 5, 3, 1 wide, with a dark outline and a light top edge.
-  const rows = [7, 5, 3, 1];
-  const y0 = cy - rows.length * u;
-  h.fillStyle = dark;
-  rows.forEach((w, i) => h.fillRect(cx - (w * u) / 2 - u, y0 + i * u - u, (w + 2) * u, u * 3));
+  const foot = project(cam, { x: t.x, y: t.y, z: 0.003 });
+  const top = project(cam, { x: t.x, y: t.y, z: cfg.physics.cupHeight + 0.05 });
+  if (!foot || !top) return;
+  const a0 = h.globalAlpha;
+  // A faint dark core under the colored line keeps it readable over clear cups and light drinks.
+  h.lineCap = 'round';
+  h.globalAlpha = a0 * 0.25;
+  h.strokeStyle = theme.colors.ink;
+  h.lineWidth = 3;
+  h.beginPath();
+  h.moveTo(foot.x, foot.y);
+  h.lineTo(top.x, top.y);
+  h.stroke();
+  h.globalAlpha = a0 * (locked ? 0.7 : 0.5);
+  h.strokeStyle = col;
+  h.lineWidth = 1.5;
+  h.beginPath();
+  h.moveTo(foot.x, foot.y);
+  h.lineTo(top.x, top.y);
+  h.stroke();
+  h.globalAlpha = a0 * 0.8;
   h.fillStyle = col;
-  rows.forEach((w, i) => h.fillRect(cx - (w * u) / 2, y0 + i * u, w * u, u));
-  // A light glint on the top row, like the other pixel highlights.
-  h.fillStyle = 'rgba(255,255,255,0.6)';
-  h.fillRect(cx - (7 * u) / 2 + u, y0, 2 * u, u);
+  h.beginPath();
+  h.arc(top.x, top.y, 2.5, 0, Math.PI * 2);
+  h.fill();
+  h.globalAlpha = a0;
+  h.lineCap = 'butt';
 }
 
 /**
