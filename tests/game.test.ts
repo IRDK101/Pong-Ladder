@@ -224,10 +224,10 @@ describe('game loop (physics + rules + input)', () => {
     expect(g.aiming(recv)).toBe(true);
   });
 
-  it('uses the roster: names in calls, the style key picks the character’s 2nd style, logged per hit', () => {
+  it('uses the roster: names in calls, every hit is the standard hit (old saves listing a lob too), logged per hit', () => {
     const roster = genericRoster();
     roster['A-left'] = { ...roster['A-left'], name: 'Ari', hitStyles: ['standardHit', 'lob'] };
-    roster['A-right'] = { ...roster['A-right'], name: 'Jo', hitStyles: ['standardHit', 'lob'] };
+    roster['A-right'] = { ...roster['A-right'], name: 'Jo', hitStyles: ['lob', 'flatFast'] };
     roster['B-left'].name = 'Sam';
     roster['B-right'].name = 'Kit';
     const g = new Game(cfgWith(), mulberry32(12), roster);
@@ -235,17 +235,17 @@ describe('game loop (physics + rules + input)', () => {
     const hits = g.engine.log.filter((e) => e.kind === 'input' && (e.data as { type: string }).type === 'hit').map((e) => e.data as { player: { team: string }; style: string });
     const rallyHits = hits.filter((h) => h.style !== 'standardServe');
     expect(rallyHits.length).toBeGreaterThan(0);
-    for (const h of rallyHits) expect(h.style).toBe(h.player.team === 'A' ? 'lob' : 'standardHit');
+    for (const h of rallyHits) expect(h.style).toBe('standardHit');
     expect(g.serverName()).toMatch(/Ari|Jo|Sam|Kit/);
     expect(calls[0].text).toMatch(/Good serve by (Ari|Jo|Sam|Kit)/);
     expect((g.engine.log[0].data as { names: Record<string, string> }).names['A-left']).toBe('Ari');
   });
 
-  it('a character with 2 styles falls back to its last style for the 3rd style key', () => {
+  it('a style index past the list falls back to the last style', () => {
     const roster = genericRoster();
     roster['A-left'].hitStyles = ['standardHit', 'flatFast'];
     const g = new Game(cfgWith(), mulberry32(13), roster);
-    expect(g.styleFor({ team: 'A', side: 'left' }, 'hit', 2).id).toBe('flatFast');
+    expect(g.styleFor({ team: 'A', side: 'left' }, 'hit', 2).id).toBe('standardHit');
     expect(g.styleFor({ team: 'A', side: 'left' }, 'serve', 2).id).toBe('standardServe');
   });
 

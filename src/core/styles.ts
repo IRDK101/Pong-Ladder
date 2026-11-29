@@ -36,28 +36,6 @@ export const STYLES: Record<string, ShotStyle> = {
     bounce: { restitutionScale: 1, frictionScale: 1 },
     scatterScale: 1,
   }),
-  lob: style({
-    id: 'lob',
-    name: 'Lob',
-    kind: 'hit',
-    peak: 1.6,
-    depth: 0.65,
-    timing: { windowScale: 1.2, falloff: 0.8 },
-    spin: { type: 'back', amount: 0.4 },
-    bounce: { restitutionScale: 1.05, frictionScale: 0.95 },
-    scatterScale: 1.15,
-  }),
-  flatFast: style({
-    id: 'flatFast',
-    name: 'Flat fast hit',
-    kind: 'hit',
-    peak: 0.7,
-    depth: 0.6,
-    timing: { windowScale: 0.8, falloff: 1.4 },
-    spin: { type: 'top', amount: 0.6 },
-    bounce: { restitutionScale: 0.95, frictionScale: 1 },
-    scatterScale: 1.1,
-  }),
   standardServe: style({
     id: 'standardServe',
     name: 'Standard serve',
@@ -71,13 +49,21 @@ export const STYLES: Record<string, ShotStyle> = {
   }),
 };
 
-export const DEFAULT_HIT_STYLES = ['standardHit', 'lob', 'flatFast'];
+// The lob and flat fast hits were taken out (2.21): they didn't sit well with the low-hit rule and
+// one HIT button. Saved characters may still list them; they're ignored (see playableHitStyles).
+export const DEFAULT_HIT_STYLES = ['standardHit'];
 export const DEFAULT_SERVE_STYLES = ['standardServe'];
 
 export function getStyle(id: string): ShotStyle {
   const s = STYLES[id];
   if (!s) throw new Error(`unknown style ${id}`);
   return s;
+}
+
+/** The hit styles from a character's list that still exist (the standard hit when none do). */
+export function playableHitStyles(list: readonly string[]): string[] {
+  const ok = list.filter((id) => STYLES[id]?.kind === 'hit');
+  return ok.length ? ok : ['standardHit'];
 }
 
 export function stylesOfKind(kind: ShotStyle['kind']): ShotStyle[] {

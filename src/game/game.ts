@@ -10,7 +10,7 @@ import type { Sprite } from '../core/character';
 import { composeSprite } from '../core/sprite';
 import { withPassiveStats } from '../core/passives';
 import { effectiveStats, NEUTRAL_STATS, type Stats } from '../core/stats';
-import { DEFAULT_HIT_STYLES, DEFAULT_SERVE_STYLES, getStyle, type ShotStyle } from '../core/styles';
+import { DEFAULT_HIT_STYLES, DEFAULT_SERVE_STYLES, getStyle, playableHitStyles, type ShotStyle } from '../core/styles';
 import { diagonalOf, laneOf, quarterOf, quarterRect, teamHalfRect, type Rect } from '../core/table';
 import { otherTeam, playerKey, type Cup, type PlayerId, type Side, type TeamId } from '../core/types';
 import { apexOffset, computeHit, computeServe, SPIN_LABELS, spinOf, timingLabel, timingQuality, timingWindow, type Aim, type AimSpec, type IncomingSpin, type SpinChoice, type SwingContext } from './shot';
@@ -171,6 +171,8 @@ export const TOP_DOWN_FRAME: ControlFrame = { up: [0, -1], right: [1, 0] };
 export interface Message {
   text: string;
   time: number;
+  /** The referee call it came from (the HUD skips routine ones). */
+  kind?: string;
 }
 
 export interface Feedback {
@@ -267,7 +269,7 @@ export class Game {
 
   /** The style `p` would use with style index `i` (falls back to the default style). */
   styleFor(p: PlayerId, kind: 'hit' | 'serve', i: number): ShotStyle {
-    const list = kind === 'hit' ? this.participant(p).hitStyles : this.participant(p).serveStyles;
+    const list = kind === 'hit' ? playableHitStyles(this.participant(p).hitStyles) : this.participant(p).serveStyles;
     return getStyle(list[Math.min(i, list.length - 1)] ?? (kind === 'hit' ? 'standardHit' : 'standardServe'));
   }
 
@@ -465,6 +467,22 @@ export class Game {
     return ctx;
   }
 
+  /** Hits in the rally now in play (0 between points). */
+  get rallyHits(): number {
+    const st = this.engine.peek();
+    return st.phase === 'rally' || st.phase === 'serveInFlight' ? (st.rally?.hits ?? 0) : 0;
+  }
+
+  /** Rally tension now, 0–1 (the flame bar). */
+  get tension(): number {
+    return rallyTension(this.cfg, this.rallyHits);
+  }
+
+  /** How much faster the clock runs for the tension (1 = normal pace). */
+  private tensionPace(): number {
+    return 1 + (this.cfg.hitting.tension?.speed ?? 0) * this.tension;
+  }
+
   /** Whether `team` should see its crosshair: it is serving, or the ball is coming to it. */
   aiming(team: TeamId): boolean {
     const st = this.engine.peek();
@@ -572,7 +590,7 @@ export class Game {
 
   /** Online play (guest): between host updates, move the ball on and steer this device's own crosshair. */
   netTick(realDt: number, own: TeamId, inp: TeamInput): void {
-    const dt = realDt * this.cfg.physics.timeScale;
+    const dt = realDt * this.cfg.physics.timeScale * this.tensionPace();
     this.time += dt;
     this.nudgedBack = false;
     if (this.ball.status === 'flying') this.localStep(dt);
@@ -857,7 +875,7 @@ export class Game {
       this.history.push(this.snap());
       while (this.history.length && this.history[0].time < this.time - 0.6) this.history.shift();
     }
-    const dt = realDt * this.cfg.physics.timeScale;
+    const dt = realDt * this.cfg.physics.timeScale * this.tensionPace();
     this.time += dt;
     const st = this.engine.peek();
     if (st.phase !== 'penalty') this.moveAim(realDt, inputs);
@@ -1076,7 +1094,7 @@ export class Game {
       if (who.celebration && cup) this.celebrations.push({ x: cup.x, y: cup.y, time: this.time, palette: who.celebration, seed: Math.floor(this.rng() * 1e6) });
     }
     this.celebrations = this.celebrations.filter((k) => this.time - k.time < 2);
-    this.messages.push({ text: c.text, time: this.time });
+    this.messages.push({ text: c.text, time: this.time, kind: c.kind });
     if (this.messages.length > 50) this.messages.shift();
     this.onCall?.(c);
     const phase = this.engine.peek().phase;
@@ -1126,7 +1144,16 @@ function withSpin(label: string, q: number | null, spin: SpinChoice | null): str
 export function pacedStyle(cfg: GameConfig, style: ShotStyle, rallyHits: number): ShotStyle {
   const p = cfg.hitting.rallyPace;
   const k = Math.max(p.min, 1 - p.perHit * Math.max(0, rallyHits - p.startAfter));
-  if (k >= 1) return style;
+  // Tension: shots get less accurate as the rally heats up.
+  const t = rallyTension(cfg, rallyHits);
+  if (k >= 1 && t <= 0) return style;
   const floor = Math.min(style.peak, cfg.shoulderHeight * 1.15);
-  return { ...style, peak: Math.max(floor, style.peak * k) };
+  return { ...style, peak: Math.max(floor, style.peak * k), scatterScale: style.scatterScale * (1 + (cfg.hitting.tension?.scatter ?? 0) * t) };
+}
+
+/** Rally tension, 0–1: how far the flame bar has filled after `rallyHits` hits. */
+export function rallyTension(cfg: GameConfig, rallyHits: number): number {
+  const tn = cfg.hitting.tension;
+  if (!tn) return 0;
+  return Math.max(0, Math.min(1, (rallyHits - tn.startAfter) / Math.max(1, tn.fullAt - tn.startAfter)));
 }

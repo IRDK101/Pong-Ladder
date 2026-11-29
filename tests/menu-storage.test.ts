@@ -193,7 +193,7 @@ describe('pre-game menu', () => {
     expect(m.activate()).toBe('careerPlayer');
     m.focus('gMatch');
     m.activate();
-    expect(m.rows().filter((r) => !r.header).map((r) => r.id)).toEqual(['careerToggle', 'collection', 'table', 'speed']);
+    expect(m.rows().filter((r) => !r.header).map((r) => r.id)).toEqual(['careerToggle', 'collection', 'table']);
     expect(m.snapshot().career).toBe('on');
     m.career = false;
     expect(m.rows().map((r) => r.id)).toContain('gPlay');
@@ -303,7 +303,7 @@ describe('local storage and backups', () => {
 
   it('skips invalid characters with a reason, keeping the rest', () => {
     const good = newCharacter('Good');
-    const bad = { ...newCharacter('Bad'), hitStyles: ['standardHit'] };
+    const bad = { ...newCharacter('Bad'), hitStyles: [] as string[] };
     const json = JSON.stringify({ app: 'dartmouth-pong', schemaVersion: 2, matches: [], characters: [good, bad] });
     const store = new AppStore(memoryStore());
     const res = store.importJson(json);

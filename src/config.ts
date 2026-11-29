@@ -71,9 +71,6 @@ export interface TeamControls {
   left: string;
   right: string;
   hit: string;
-  /** Hold while pressing hit to use the character's 2nd / 3rd style. */
-  style2: string;
-  style3: string;
   /** Held: the crosshair moves slowly, for fine adjustments. */
   fine: string;
 }
@@ -104,7 +101,7 @@ export interface GameConfig {
   /** Moon mode: the table stands on the moon (lunar gravity, everyone in spacesuits). */
   moon?: boolean;
   /** A Road to Masters match: which ladder opponent it's against. */
-  career?: { rung: number };
+  career?: { rung: number; opp: string; height: number };
   /** Camera: behind Team A, or split screen (each team's own view). */
   view: 'behindA' | 'split';
   /** Behind-the-shoulders camera placement (meters, relative to the table). */
@@ -230,6 +227,12 @@ export interface HitTuning {
   windowRally: { startAfter: number; perHit: number; min: number };
   /** Rallies build pace: after `startAfter` hits each return flies perHit lower (so faster), down to `min` of the style's peak. */
   rallyPace: { startAfter: number; perHit: number; min: number };
+  /**
+   * Rally tension (the flame bar): 0 until `startAfter` hits, full at `fullAt`. As it rises the
+   * game clock runs up to `speed` faster (the ball moves quicker) and shots scatter up to `scatter`
+   * more. (The timing window narrowing with rally length is windowRally.)
+   */
+  tension: { startAfter: number; fullAt: number; speed: number; scatter: number };
   /** Reach (m from where the hitter stands): full window within `comfortable`, none beyond `max`. */
   reach: { comfortable: number; max: number };
   /** Spin a player adds by holding a direction as they hit (0–1, before the Spin stat). */
@@ -263,8 +266,8 @@ export const defaultConfig: GameConfig = {
   view: 'behindA',
   camera: { behind: 2.85, height: 2.3, lookAt: 0.5, lookHeight: 0.3, fovY: 35, pixelSize: 2, rows: 400, detail: 1 },
   controls: {
-    A: { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', hit: 'Space', style2: 'KeyQ', style3: 'KeyE', fine: 'ShiftLeft' },
-    B: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', hit: 'Enter', style2: 'Period', style3: 'Slash', fine: 'ShiftRight' },
+    A: { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', hit: 'Space', fine: 'ShiftLeft' },
+    B: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', hit: 'Enter', fine: 'ShiftRight' },
   },
   // Placeholder dimensions (8 ft x 4 ft); adjust to the real basement table.
   table: { length: 2.44, width: 1.22 },
@@ -303,6 +306,7 @@ export const defaultConfig: GameConfig = {
     windowSpeed: { ref: 2.4, exponent: 0.8, min: 0.5, max: 1.15 },
     windowRally: { startAfter: 2, perHit: 0.03, min: 0.55 },
     rallyPace: { startAfter: 2, perHit: 0.035, min: 0.72 },
+    tension: { startAfter: 1, fullAt: 12, speed: 0.15, scatter: 0.6 },
     reach: { comfortable: 0.75, max: 1.7 },
     spin: { top: 0.85, back: 0.8, side: 0.95 },
     clash: { depthPush: 0.2, sidePush: 0.15, timingRelief: 0.35, carry: 0.3 },

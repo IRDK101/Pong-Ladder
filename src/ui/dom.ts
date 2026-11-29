@@ -377,6 +377,10 @@ export function injectStyles(theme: Theme): void {
   #ui .ladder-rung.next .rung-num, #ui .ladder-rung.next .rung-tag { color: ${c.gold}; border-color: ${c.gold}; }
   #ui .ladder-rung.ahead { opacity: 0.55; }
   #ui .ladder-rung .card-stats, #ui .ladder-rung .statline { max-width: 320px; }
+  #ui .ladder-rung.master:not(.beaten) { background: linear-gradient(90deg, rgba(255, 196, 64, 0.12), transparent 60%); }
+  #ui .ladder-rung.master b { color: ${c.gold}; }
+  #ui .career-mates { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+  #ui .career-mates .mate { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px; text-align: center; font-size: 13px; }
   #ui .career-top { display: flex; flex-wrap: wrap; gap: 14px; align-items: stretch; }
   #ui .career-card { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 18px; }
   #ui .xpbar { height: 12px; background: #2e2820; border: 2px solid ${c.ink}; }

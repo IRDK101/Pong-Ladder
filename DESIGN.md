@@ -1444,3 +1444,57 @@ next unlock).
 **Mobile.** The touch controls use the pixel fonts and pixel icons: a teal
 crosshair badge on the aim pad, a paddle-and-ball icon on a banded gold HIT
 button with a glow, teal style buttons and a lilac pause button.
+
+## Version 2.21 — Rally tension, the real ladder, mobile either way up
+
+**Fix: the home screen froze when More was opened.** The rows' entrance
+animation looked up a group's place in the full list of four groups (Career,
+Match, Play, More) instead of the groups on screen; in free play More is the
+third of three, so the lookup failed and drawing stopped. The open group is
+remembered, so every reload froze too. It now uses the groups on screen. The
+frame loop also books the next frame before drawing and a menu drawing error
+resets to the Play group, so one bad frame can't leave a dead screen.
+
+**Hit styles taken out.** The lob and the flat fast hit are gone (they didn't
+sit well with the low-hit rule and one HIT button): one hit key per player,
+no style keys (Q / E, . / /), no style buttons on the touch controls (HIT is
+one big button), no Hit styles tab in the character designer, and the CPU
+always plays the standard hit. Saved characters that still list the old
+styles stay valid; the extra entries are ignored.
+
+**Mobile either way up.** The menus and screens work in portrait or
+landscape. The "turn your phone sideways" screen shows only during a match,
+and the match pauses while the phone is upright. The game re-measures the
+screen every frame (and after an orientation change), since phones can report
+the old size when the resize event fires. Portrait uses the one-line career
+switch and Collection card; on phones held sideways the closed group headings
+slim down while one is open so the open group fits, and group names are a
+size smaller so they sit inside their frames.
+
+**Home screen.** The gold bar under the title is gone. The title, the career
+switch and the Collection card are spread evenly down the same height as the
+groups on the right. "Moderator profile" reads "Your profile".
+
+**Road to Masters: the real characters.** The ladder is every character in
+the game (not career players), weakest first by stat total, with the Masters
+(starred) at the top. Beating one unlocks them as a teammate (shown in My
+player; 2v2 career matches with them come later). Each rung sharpens the CPU
+(Noob → Hard for everyday characters, Master for the Masters) and speeds up the
+ball: Speed notch 1 at the bottom up to Extreme for everyday characters,
+Extreme + and Masters for the Masters. Career matches ignore the Speed
+setting (the career's Match group has no Speed row). XP scales with how far
+up the road the opponent is (up to 2.1×). If the character collection hasn't
+loaded, the old twelve opponents stand in. 2.20 saves carry their wins over
+as wins against those stand-ins.
+
+**Rally tension.** The whose-turn strip at the top of the match screen is
+replaced by a flame bar, with no words: it fills as a rally goes on (hits and
+saves without a new serve), from the 2nd hit to full at the 12th, and drains
+when the point ends. A pixel flame rides the end of the fill, growing,
+flickering faster and shaking harder as it rises. Beside it, the rally's hit
+count jumps each time it ticks up (harder in a long rally) and trembles on its
+own once it passes 5. As the tension rises the game clock runs up to 15%
+faster (the ball moves quicker), shots scatter up to 60% more, and the timing
+window keeps narrowing with rally length as before. Misses, games and chains
+are small chips under the bar; the referee's rule calls still show briefly
+under it (routine "good serve" calls don't).

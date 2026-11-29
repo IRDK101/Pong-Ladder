@@ -208,7 +208,8 @@ const FREE_GROUPS: Group[] = [
 /** Road to Masters: the career, the table it's played on, and the rest. */
 const CAREER_GROUPS: Group[] = [
   { id: 'gCareer', title: 'CAREER', ids: ['cNext', 'cLadder', 'cPlayer'] },
-  { id: 'gMatch', title: 'MATCH', ids: ['table', 'speed'] },
+  // No Speed row: the ball's pace is set by how far up the road you are.
+  { id: 'gMatch', title: 'MATCH', ids: ['table'] },
   { id: 'gMore', title: 'MORE', ids: ['account', 'leaderboard', 'help', 'settings', 'mobile'] },
 ];
 /** The groups on screen now (one menu per page, like openGroup). */
@@ -222,6 +223,35 @@ const ROW_H: Partial<Record<RowId, number>> = { cNext: 48, cLadder: 36, cPlayer:
 /** The open group, shared by the layout (one menu per page). */
 let openGroup: GroupId | null = 'gPlay';
 
+/** The big title is 96×50 art (bigLogo) drawn at a whole-number scale. */
+const LOGO_H = 50;
+
+/**
+ * The left side on landscape screens: the title (with the career subtitle under it), the career
+ * switch and the Collection card, spread evenly down the same column height as the groups on the
+ * right, so both sides line up. Tall screens stack the three at the top instead.
+ */
+function leftStack(kind: MenuKind, car: boolean): { title: Box; scale: number; toggle: Box; collection: Box } {
+  if (kind === 'portrait') {
+    return { title: { x: PX, y: car ? 14 : 24, w: PW, h: 200 }, scale: 4, toggle: { x: PX + 16, y: 262, w: PW - 32, h: 44 }, collection: { x: PX + 16, y: 326, w: PW - 32, h: 38 } };
+  }
+  const short = kind === 'short';
+  const col = short ? { top: 8, bottom: 430 } : { top: 14, bottom: 648 };
+  const x = short ? LX : 53;
+  const w = short ? LW : 474;
+  const scale = short ? 4 : 5;
+  const titleH = LOGO_H * scale + (car ? (short ? 34 : 44) : 0);
+  const toggleH = short ? 32 : 46;
+  const collH = short ? 30 : 82;
+  const gap = Math.max(10, (col.bottom - col.top - titleH - toggleH - collH) / 4);
+  let y = col.top + gap;
+  const title = { x, y, w, h: titleH };
+  y += titleH + gap;
+  const toggle = { x, y, w, h: toggleH };
+  y += toggleH + gap;
+  return { title, scale, toggle, collection: { x, y, w, h: collH } };
+}
+
 /** Where everything sits for a layout, with `open` expanded. Rows of closed groups have no box. */
 function layoutFor(kind: MenuKind, open: GroupId | null): Partial<Record<RowId, Box>> {
   const out: Partial<Record<RowId, Box>> = {};
@@ -230,28 +260,36 @@ function layoutFor(kind: MenuKind, open: GroupId | null): Partial<Record<RowId, 
   const col = kind === 'portrait' ? { x: PX, w: PW, top: 432, bottom: 975 } : kind === 'short' ? { x: 584, w: 512, top: 8, bottom: 430 } : { x: 584, w: 512, top: 14, bottom: 648 };
   // Career mode adds the gold subtitle under the title, so the left block sits a little higher then.
   const car = GROUPS === CAREER_GROUPS;
-  out.careerToggle = kind === 'portrait' ? { x: PX + 40, y: 288, w: PW - 80, h: 40 } : kind === 'short' ? { x: LX, y: car ? 276 : 270, w: LW, h: 32 } : { x: 53, y: car ? 386 : 372, w: 474, h: 46 };
-  out.collection = kind === 'portrait' ? { x: PX + 40, y: 340, w: PW - 80, h: 72 } : kind === 'short' ? { x: LX, y: car ? 318 : 312, w: LW, h: 30 } : { x: 53, y: car ? 450 : 436, w: 474, h: 82 };
-  const HH = kind === 'short' ? 58 : kind === 'portrait' ? 76 : 96;
-  const gap = kind === 'short' ? 8 : 10;
-  // The open group's rows grow to fill whatever height is left (within limits).
+  const left = leftStack(kind, car);
+  out.careerToggle = left.toggle;
+  out.collection = left.collection;
+  const short = kind === 'short';
+  const HH = short ? 58 : kind === 'portrait' ? 76 : 96;
+  const gap = short ? 8 : 10;
   const g0 = GROUPS.find((g) => g.id === open);
+  // On short (phone) screens the closed headings slim down while a group is open, and rows sit
+  // closer, so the open group's rows fit without pushing the last heading off the screen.
+  const closedH = short && g0 ? 40 : HH;
+  const rgap = short ? 4 : 6;
+  const headH = (g: Group) => (g.id === open ? HH : closedH);
+  // The open group's rows grow to fill whatever height is left (within limits).
   const base = g0 ? g0.ids.reduce((a, id) => a + (ROW_H[id] ?? 30), 0) : 1;
-  const fixed = GROUPS.length * HH + (GROUPS.length - 1) * gap + (g0 ? 12 + g0.ids.length * 6 : 0);
-  const grow = Math.max(1, Math.min(kind === 'short' ? 1.25 : 1.6, (col.bottom - col.top - fixed) / base));
+  const fixed = GROUPS.reduce((a, g) => a + headH(g), 0) + (GROUPS.length - 1) * gap + (g0 ? 12 + g0.ids.length * rgap : 0);
+  const grow = Math.max(1, Math.min(short ? 1.25 : 1.6, (col.bottom - col.top - fixed) / base));
   const rowH = (id: RowId) => Math.floor((ROW_H[id] ?? 30) * grow);
-  const heights = GROUPS.map((g) => HH + (g.id === open ? 6 + g.ids.reduce((a, id) => a + rowH(id) + 6, 0) + 6 : 0));
+  const heights = GROUPS.map((g) => headH(g) + (g.id === open ? 6 + g.ids.reduce((a, id) => a + rowH(id) + rgap, 0) + 6 : 0));
   const total = heights.reduce((a, b) => a + b, 0);
   const room = col.bottom - col.top - total;
   let y = col.top + Math.max(0, (room - gap * (GROUPS.length - 1)) / 2);
   GROUPS.forEach((g, gi) => {
-    out[g.id] = { x: col.x, y, w: col.w, h: HH };
-    let ry = y + HH + 6;
+    const hh = headH(g);
+    out[g.id] = { x: col.x, y, w: col.w, h: hh };
+    let ry = y + hh + 6;
     if (g.id === open)
       for (const id of g.ids) {
         const h = rowH(id);
         out[id] = { x: col.x + 16, y: ry, w: col.w - 28, h };
-        ry += h + 6;
+        ry += h + rgap;
       }
     y += heights[gi] + gap;
   });
@@ -638,6 +676,7 @@ export class Menu {
       const info = this.careerInfo?.();
       return info ? `Next: ${info.next}` : 'Start your career';
     }
+    if (id === 'gMatch' && this.career) return `${this.optionValue('table')} · ball speed rises up the road`;
     if (id === 'gMatch') {
       const mode = this.optionValue('players');
       return `${this.modeNow() === 'versus' ? mode : `${mode} · ${this.optionValue('cpu')}`} · ${this.optionValue('speed')} speed`;
@@ -1187,10 +1226,10 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
   const nowT = performance.now();
   const le = menu.enterAmount(nowT, 0);
   const car = menu.career;
-  const area = portrait ? { x: PX, y: 30, w: PW, h: 200 } : short ? { x: LX, y: car ? 20 : 34, w: LW, h: 200 } : { x: 47, y: car ? 64 : 92, w: 486, h: 250 };
-  const ls = Math.max(1, Math.floor(Math.min(area.w / lg.width, area.h / lg.height)));
-  const lx = area.x + Math.round((area.w - lg.width * ls) / 2);
-  const ly = area.y + Math.round((area.h - lg.height * ls) / 2);
+  const left = leftStack(kind, car);
+  const ls = left.scale;
+  const lx = left.title.x + Math.round((left.title.w - lg.width * ls) / 2);
+  const ly = portrait ? left.title.y + Math.round((left.title.h - lg.height * ls) / 2) : Math.round(left.title.y);
   ctx.save();
   ctx.globalAlpha = le;
   ctx.drawImage(lg, lx, ly - (1 - le) * 20, lg.width * ls, lg.height * ls);
@@ -1210,30 +1249,10 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
     drawPixelType(ctx, 'ROAD TO MASTERS', lx + sw / 2, titleBottom + 20, short || portrait ? 3 : 4, { top: '#fff6c8', bottom: '#ffb000', outline: c.ink, shadow: 'rgba(0,0,0,0.6)' }, 'center');
     ctx.restore();
   }
-  // A shiny gold bar under the title (and subtitle): ink outline, notched ends, banded gold, a glint sweeping along.
+  // Twinkling pixel sparkles round the title, one after another.
   if (le > 0) {
-    const sy = Math.round(titleBottom + (car ? (short || portrait ? 40 : 46) : 12));
-    const bw = Math.round(sw * le);
     ctx.save();
-    ctx.globalAlpha = le;
-    ctx.fillStyle = c.ink;
-    ctx.fillRect(lx, sy - 2, bw, 14);
-    ctx.fillRect(lx - 2, sy, bw + 4, 10);
-    const bands = ['#fff3b0', '#ffd75a', '#f2b632', '#d18e1c', '#9c6410'];
-    bands.forEach((col, k) => {
-      ctx.fillStyle = col;
-      ctx.fillRect(lx, sy + k * 2, bw, 2);
-    });
-    // Rivets along the bar, and a glint that sweeps across every few seconds.
-    ctx.fillStyle = '#7a4c0c';
-    for (let x = lx + 12; x < lx + bw - 6; x += 24) ctx.fillRect(x, sy + 4, 2, 2);
-    const g = ((nowT % 3600) / 1400) * (sw + 60) - 30;
-    if (g < sw + 30) {
-      ctx.fillStyle = 'rgba(255,255,255,0.85)';
-      for (let k = 0; k < 10; k += 2) ctx.fillRect(Math.round(lx + g - k), sy + k, 6, 2);
-    }
     const cols = ['#4fd6c4', '#ffd166', '#ff8a6b', '#c9b8ff'];
-    // Twinkling pixel sparkles round the title, one after another.
     const spots = [
       [0.02, 0.05],
       [0.62, -0.02],
@@ -1427,6 +1446,8 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
    * access see a gray, locked bar saying it's coming.
    */
   function drawCareerToggle(r: Box, on: boolean): void {
+    // One line on phones (either way up): the small second line would be too tiny to read there.
+    const short = kind !== 'wide';
     const allowed = menu.careerAllowed();
     const career = menu.career;
     const col = !allowed ? '#6d6a66' : career ? '#4fd6c4' : '#ffb84d';
@@ -1575,7 +1596,8 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
       // A group heading: its icon in a dark badge, its name big, a chevron, and (closed) a summary line under the name.
       const look = GROUP_LOOK[row.id as GroupId];
       const ink = on ? INK.dark : INK[look.ink];
-      const u = short ? 2 : 4;
+      const slim = r.h < 50;
+      const u = slim ? 1.5 : short ? 2 : 4;
       const bs = 16 * u + (short ? 10 : 8);
       const bx = r.x + 18;
       const by = Math.round(mid - bs / 2);
@@ -1590,10 +1612,11 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
       const bob = isOpenNow(row) ? 0 : Math.round(Math.sin(performance.now() / 420 + bx) * 0.6);
       ctx.drawImage(iconCanvas(row.id as GroupId), bx + (bs - 16 * u) / 2, by + (bs - 16 * u) / 2 + bob, 16 * u, 16 * u);
       const tx = bx + bs + 14;
-      const scale = short ? 4 : 5;
-      const summary = !row.open && row.value;
-      drawPixelType(ctx, row.label, tx, summary ? mid - (short ? 9 : 12) : mid + 1, scale, ink);
-      if (summary) pxText(ctx, row.value!, tx + 2, mid + (short ? 17 : 24), short ? 1 : 2, on ? INK.dark : INK.dim, 'left', r.w - (tx - r.x) - 60);
+      // Short (phone) headings are 58 tall: a smaller name keeps it and the summary inside the frame.
+      const scale = short ? 3 : 5;
+      const summary = !row.open && !slim && row.value;
+      drawPixelType(ctx, row.label, tx, summary ? mid - (short ? 7 : 12) : mid + 1, scale, ink);
+      if (summary) pxText(ctx, row.value!, tx + 2, mid + (short ? 14 : 24), short ? 1 : 2, on ? INK.dark : INK.dim, 'left', r.w - (tx - r.x) - 60);
       // The chevron on the right, in the group's color.
       pxText(ctx, row.open ? '▼' : '▶', r.x + r.w - 24, mid + 1, short ? 3 : 4, ink, 'right');
       return;
@@ -2124,7 +2147,7 @@ export function drawEndScreen(ctx: CanvasRenderingContext2D, theme: Theme, scree
 }
 
 export const HELP: [string, string][] = [
-  ['Keys', 'Team A: WASD to aim, Space to hit.  Team B: arrow keys to aim, Enter to hit.  Press Q / E (Team A) or . / / (Team B) to hit with a character\u2019s other hit styles (no need for the hit key). Esc pauses (R restarts from the pause card, or rematches after a match).'],
+  ['Keys', 'Team A: WASD to aim, Space to hit.  Team B: arrow keys to aim, Enter to hit. Esc pauses (R restarts from the pause card, or rematches after a match).'],
   ['Aim', 'The marker on the table is where your shot will land, and it stays where you leave it. Hold Shift (left Shift for WASD, right Shift for the arrows) to move it slowly for fine adjustments. Up/down is deeper/shorter, left/right is across. It stops at the table’s edges (and, when serving, at the edges of the quarter you serve into). To sink a cup, put the marker right over it: among the cups a thin line rises from it so you can still see where it is.'],
   ['Hit', 'After the ball bounces on your side, a colored ring closes in on a white ring around the ball. Hit as they meet: yellow is early, green is right, red is late. Early hits land short, late ones long, and the further from perfect, the less accurate the shot. Fast balls, long rallies and balls far from you leave less time.'],
   ['Spin', 'Once the rings appear, your marker flashes: your aim is locked. The direction you hold as you hit adds spin: forward = topspin, back = backspin, sideways = sidespin. Works on serves too. Spin on the ball you return pushes your shot (topspin long, backspin short, sidespin wide) unless you hit the opposite spin to cancel it; the same spin adds to yours.'],

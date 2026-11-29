@@ -1,8 +1,8 @@
-// Touch controls for mobile mode: a drag pad for aiming and a big HIT button
-// with two style buttons, each in its own dark column beside the game (the
+// Touch controls for mobile mode: a drag pad for aiming and a big HIT button,
+// each in its own dark column beside the game (the
 // table is drawn between them, so nothing covers it), plus a small pause
 // button. Left-handed players can swap the columns. The controls stand in for
-// Player 1's keys (Team A: WASD, Space, Q / E).
+// Player 1's keys (Team A: WASD, Space).
 //
 // The pad works like a laptop trackpad: dragging moves the crosshair by how
 // far the thumb travels, wherever on the pad it started. Once the timing rings
@@ -42,7 +42,7 @@ export interface TouchLayout {
 type Rect = { x: number; y: number; w: number; h: number };
 
 /** Where each control sits (CSS px): shared with the HUD, which fills the space around them. */
-export function controlRects(l: TouchLayout): { pad: Rect; hit: Rect; style: [Rect, Rect]; pause: Rect } {
+export function controlRects(l: TouchLayout): { pad: Rect; hit: Rect; pause: Rect } {
   const gap = 10;
   const inner = l.side - gap * 2;
   const aimX = l.leftHanded ? l.width - l.side + gap : gap;
@@ -51,19 +51,13 @@ export function controlRects(l: TouchLayout): { pad: Rect; hit: Rect; style: [Re
   // Aim column: the pad fills what's left under the team panel.
   const padS = Math.max(80, Math.min(inner, room));
   const pad = { x: aimX + (inner - padS) / 2, y: l.height - gap - padS, w: padS, h: padS };
-  // HIT column: the style buttons side by side, HIT under them.
-  const styleH = Math.max(38, Math.min(50, room * 0.24));
-  const hitS = Math.max(70, Math.min(inner, room - styleH - gap));
+  // HIT column: one big HIT button, level with the pad.
+  const hitS = Math.max(70, Math.min(inner, room));
   const hx = hitX + (inner - hitS) / 2;
   const hitY = l.height - gap - hitS;
-  const sw = (hitS - gap) / 2;
   return {
     pad,
     hit: { x: hx, y: hitY, w: hitS, h: hitS },
-    style: [
-      { x: hx, y: hitY - gap - styleH, w: sw, h: styleH },
-      { x: hx + sw + gap, y: hitY - gap - styleH, w: sw, h: styleH },
-    ],
     // Pause: a small button in the game area's top corner on the aim side.
     pause: { x: l.leftHanded ? l.width - l.side - 8 - 44 : l.side + 8, y: 8, w: 44, h: 34 },
   };
@@ -118,15 +112,15 @@ const CSS = `
   #touch .t-hit { flex-direction: column; gap: 6px; font-size: 22px; letter-spacing: 0.12em; font-weight: 700;
     background: linear-gradient(#ffe48a 0 18%, #ffd166 18% 70%, #e8a93a 70%); box-shadow: inset 0 0 0 2px #fff1b8, inset 0 -5px 0 #b8801f, 0 0 18px rgba(255, 196, 64, 0.35); }
   #touch .t-hit img { width: 48%; max-width: 64px; height: auto; filter: drop-shadow(2px 2px 0 rgba(0,0,0,0.35)); }
-  #touch .t-style { font-size: 10px; line-height: 1.1; letter-spacing: 0.04em; padding: 2px 4px; color: #c9fff4; background: linear-gradient(#1f3a37, #142624); box-shadow: inset 0 0 0 2px #4fd6c4, inset 0 3px 0 rgba(255,255,255,0.12); overflow: hidden; word-break: break-word; }
-  #touch .t-style.picked { background: #1f3f3a; }
   #touch .t-pause { font-size: 12px; color: #efe8ff; background: linear-gradient(#2e2744, #1f1a30); box-shadow: inset 0 0 0 2px #c9b8ff; border-bottom-width: 5px; }
-  #touch.ends .t-pad, #touch.ends .t-style { display: none; }
-  #rotate { position: fixed; inset: 0; z-index: 50; display: none; flex-direction: column; gap: 18px; align-items: center; justify-content: center; background: #0b0806; color: #fff4dc; font: bold 16px monospace; text-align: center; padding: 24px; }
+  #touch.ends .t-pad { display: none; }
+  #rotate { position: fixed; inset: 0; z-index: 50; display: none; flex-direction: column; gap: 18px; align-items: center; justify-content: center; background: #0b0806; color: #fff4dc; font: 16px 'Silkscreen', monospace; letter-spacing: 0.04em; text-align: center; padding: 24px; }
+  #rotate small { font: 13px 'Pixelify Sans', monospace; color: #b9ab93; letter-spacing: 0; }
   #rotate .phone { width: 46px; height: 80px; border: 4px solid #ffd166; position: relative; animation: rot 1.8s ease-in-out infinite; }
   #rotate .phone::after { content: ''; position: absolute; left: 50%; bottom: 5px; width: 8px; height: 8px; margin-left: -4px; background: #ffd166; }
   @keyframes rot { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(90deg); } }
-  @media (orientation: portrait) { html.mobile-mode #rotate { display: flex; } }
+  /* The menus work either way up; only a match needs the phone on its side. */
+  @media (orientation: portrait) { html.mobile-mode.in-match #rotate { display: flex; } }
 `;
 
 export class TouchControls {
@@ -134,7 +128,6 @@ export class TouchControls {
   private pad: HTMLDivElement;
   private thumb: HTMLDivElement;
   private hit: HTMLButtonElement;
-  private styleBtns: HTMLButtonElement[] = [];
   private pauseBtn: HTMLButtonElement;
   /** Thumb travel since the last read (px, screen axes). */
   private dx = 0;
@@ -145,8 +138,8 @@ export class TouchControls {
   private lastMove = 0;
   private padPointer: number | null = null;
   private last: { x: number; y: number; t: number } | null = null;
-  /** Presses since the last read: HIT (style 0) or a style button (1, 2). */
-  private presses: (0 | 1 | 2)[] = [];
+  /** HIT presses since the last read. */
+  private presses: 0[] = [];
   private hitWasPressed = false;
   private frameInput: TeamInput | null = null;
   /** Called when the pause button is tapped. */
@@ -163,7 +156,7 @@ export class TouchControls {
     }
     const rot = document.createElement('div');
     rot.id = 'rotate';
-    rot.innerHTML = '<div class="phone"></div><div>Turn your phone sideways to play</div>';
+    rot.innerHTML = '<div class="phone"></div><div>TURN YOUR PHONE SIDEWAYS</div><small>Matches are played with the phone on its side. The game waits for you.</small>';
     document.body.append(rot);
 
     this.root = document.createElement('div');
@@ -197,13 +190,12 @@ export class TouchControls {
     };
     this.hit = btn('t-hit', '', () => this.presses.push(0));
     this.hit.innerHTML = `<img class="t-icon" src="${iconUrl('paddle')}" alt=""><span>HIT</span>`;
-    this.styleBtns = [btn('t-style', '', () => this.presses.push(1)), btn('t-style', '', () => this.presses.push(2))];
     this.pauseBtn = btn('t-pause', 'II', () => this.onPause());
     this.bindPad();
     document.body.append(this.root);
   }
 
-  /** Mobile mode on or off: the controls, and the "turn your phone sideways" screen in portrait. */
+  /** Mobile mode on or off: the controls, and the "turn your phone sideways" screen in portrait during a match. */
   setMode(on: boolean): void {
     this.enabled = on;
     document.documentElement.classList.toggle('mobile-mode', on);
@@ -221,8 +213,6 @@ export class TouchControls {
     const r = controlRects(l);
     pos(this.pad, r.pad);
     pos(this.hit, r.hit);
-    pos(this.styleBtns[0], r.style[0]);
-    pos(this.styleBtns[1], r.style[1]);
     pos(this.pauseBtn, r.pause);
   }
 
@@ -284,18 +274,7 @@ export class TouchControls {
     return !this.root.hidden;
   }
 
-  /** Name the style buttons after the player's other hit styles (blank hides one). */
-  setStyleNames(a: string, b: string): void {
-    [a, b].forEach((name, i) => {
-      const el = this.styleBtns[i];
-      // "Flat fast hit" fits as "FLAT FAST": the buttons are all hits anyway.
-      const text = name.replace(/\s+hit$/i, '').toUpperCase();
-      if (el.textContent !== text) el.textContent = text;
-      el.style.visibility = name ? '' : 'hidden';
-    });
-  }
-
-  /** Did HIT (or a style button) go down since the last endFrame()? */
+  /** Did HIT go down since the last endFrame()? */
   hitPressed(): boolean {
     return this.hitWasPressed || this.presses.length > 0;
   }
@@ -310,7 +289,7 @@ export class TouchControls {
     if (this.frameInput) return this.frameInput;
     const press = this.presses.shift();
     if (press !== undefined) this.hitWasPressed = true;
-    const inp: TeamInput = { up: false, down: false, left: false, right: false, hit: press !== undefined, style: press ?? 0, nav: 0 };
+    const inp: TeamInput = { up: false, down: false, left: false, right: false, hit: press !== undefined, style: 0, nav: 0 };
     const moving = this.padPointer !== null && performance.now() - this.lastMove < 140;
     if (locked) {
       if (moving) {

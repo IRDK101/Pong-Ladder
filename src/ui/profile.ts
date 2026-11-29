@@ -6,7 +6,6 @@
 import type { GameConfig } from '../config';
 import type { Character } from '../core/character';
 import { characterSprite } from '../core/sprite';
-import { getStyle } from '../core/styles';
 import { PROFILE_NAME_MAX, type Account, type PlayerSubmissions, type PublicProfile, type Role } from '../data/shared';
 import type { AppStore } from '../data/storage';
 import { DESIGN_ORDER } from '../render/designs';
@@ -374,7 +373,6 @@ export class ModeratorScreen {
               { class: 'box card' },
               h('div', { class: 'row' }, spriteImage(characterSprite(c.sprite, null), 3), h('div', {}, h('span', { class: 'name' }, c.name), h('p', { class: 'dim' }, sub.submittedAt ? new Date(sub.submittedAt).toLocaleDateString() : ''))),
               statBars(c.stats),
-              h('p', { class: 'dim', style: 'font-size:12px' }, `Hits: ${c.hitStyles.map((x) => getStyle(x).name).join(', ')}`),
               h('span', { class: `badge status-${sub.status}` }, sub.status === 'pending' ? 'Waiting for you' : sub.status === 'approved' ? 'Approved' : 'Turned down'),
               sub.status !== 'approved' ? noteInput : null,
               h(

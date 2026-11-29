@@ -5,7 +5,7 @@ import { BallPhysics, NO_EFFECTS, type PhysicsEvent } from '../src/core/physics'
 import { RulesEngine } from '../src/core/rules';
 import { composeBase, composeSprite, normalizeParts, PART_OPTIONS, randomParts, SPRITE_H, SPRITE_W, spriteFromRgba } from '../src/core/sprite';
 import { effectiveStats, effect, NEUTRAL_STATS, STAT_KEYS, statEffect, type Stats } from '../src/core/stats';
-import { getStyle, registerStyle, STYLES } from '../src/core/styles';
+import { getStyle, playableHitStyles, registerStyle, STYLES } from '../src/core/styles';
 import { solveArc, solveServe } from '../src/core/trajectory';
 import { computeHit, spinEffects, timingWindow } from '../src/game/shot';
 import { AL, BR, Script } from './helpers';
@@ -151,30 +151,28 @@ describe('spin physics', () => {
   });
 
   it('the Spin stat scales a style’s spin', () => {
-    const flat = getStyle('flatFast');
-    expect(spinEffects(cfg, flat, stats({ spin: 10 })).topspin).toBeGreaterThan(spinEffects(cfg, flat, stats({ spin: 1 })).topspin);
-    expect(spinEffects(cfg, getStyle('lob'), NEUTRAL_STATS).topspin).toBeLessThan(0);
+    registerStyle({ ...getStyle('standardHit'), id: 'testTop', name: 'Top', spin: { type: 'top', amount: 0.6 } });
+    const top = getStyle('testTop');
+    expect(spinEffects(cfg, top, stats({ spin: 10 })).topspin).toBeGreaterThan(spinEffects(cfg, top, stats({ spin: 1 })).topspin);
+    delete STYLES.testTop;
     expect(spinEffects(cfg, getStyle('standardHit'), stats({ spin: 10 }))).toEqual({ ...NO_EFFECTS });
   });
 });
 
 describe('style library', () => {
-  it('ships the placeholder styles: standard hit, lob, flat fast hit, standard serve', () => {
-    expect(Object.keys(STYLES).sort()).toEqual(['flatFast', 'lob', 'standardHit', 'standardServe']);
-    expect(getStyle('lob').peak).toBeGreaterThan(getStyle('standardHit').peak);
-    expect(getStyle('flatFast').peak).toBeLessThan(getStyle('standardHit').peak);
-    expect(getStyle('flatFast').peak).toBeGreaterThan(cfg.shoulderHeight); // legal when timed well
+  it('ships one hit and one serve (the lob and flat fast hit were taken out)', () => {
+    expect(Object.keys(STYLES).sort()).toEqual(['standardHit', 'standardServe']);
+    expect(getStyle('standardHit').peak).toBeGreaterThan(cfg.shoulderHeight);
   });
 
-  it('a flat fast hit is riskier than a lob: more low hits with the same timing', () => {
+  it('old saves that list removed hit styles just play the standard hit', () => {
+    expect(playableHitStyles(['standardHit', 'lob', 'flatFast'])).toEqual(['standardHit']);
+    expect(playableHitStyles(['lob'])).toEqual(['standardHit']);
+    const c = newCharacter('Old');
+    c.hitStyles = ['standardHit', 'lob', 'flatFast'];
+    expect(validateCharacter(c)).toEqual([]);
     const rng = mulberry32(3);
-    const lows = (id: string) => {
-      let n = 0;
-      for (let i = 0; i < 300; i++) if (computeHit(cfg, getStyle(id), { x: -0.2, y: 0.6, z: 0.2 }, { x: 1.8, y: 0.6, forward: 1 }, 0.6, rng).peak < cfg.shoulderHeight) n++;
-      return n;
-    };
-    expect(lows('flatFast')).toBeGreaterThan(lows('lob'));
-    expect(lows('lob')).toBe(0);
+    expect(computeHit(cfg, getStyle('standardHit'), { x: -0.2, y: 0.6, z: 0.2 }, { x: 1.8, y: 0.6, forward: 1 }, 0.9, rng).peak).toBeGreaterThan(cfg.shoulderHeight);
   });
 
   it('new styles are a data change: register one and characters can use it', () => {
@@ -188,27 +186,23 @@ describe('style library', () => {
 });
 
 describe('characters', () => {
-  it('a new character is valid, with default stats and 2–3 hit styles', () => {
+  it('a new character is valid, with default stats and the standard hit', () => {
     const c = newCharacter('Ari');
     expect(validateCharacter(c)).toEqual([]);
-    expect(c.hitStyles.length).toBeGreaterThanOrEqual(2);
-    expect(c.hitStyles.length).toBeLessThanOrEqual(3);
+    expect(c.hitStyles).toEqual(['standardHit']);
     expect(c.master).toBe(false);
   });
 
   it('validation explains what is wrong', () => {
     const c = newCharacter('');
     c.stats.power = 11;
-    c.hitStyles = ['standardHit'];
+    c.hitStyles = [];
     c.serveStyles = [];
     const errs = validateCharacter(c);
     expect(errs.some((e) => /name/i.test(e))).toBe(true);
     expect(errs.some((e) => /power/.test(e))).toBe(true);
-    expect(errs.some((e) => /2–3 hit styles/.test(e))).toBe(true);
+    expect(errs.some((e) => /1–3 hit styles/.test(e))).toBe(true);
     expect(errs.some((e) => /serve style/.test(e))).toBe(true);
-    const d = newCharacter('X');
-    d.hitStyles = ['standardHit', 'standardServe'];
-    expect(validateCharacter(d).some((e) => /Unknown hit style/.test(e))).toBe(true);
   });
 
   it('master is a title only: it does not change any gameplay number', () => {

@@ -74,7 +74,7 @@ export interface Profile {
   createdAt: string;
 }
 
-export const MIN_HIT_STYLES = 2;
+export const MIN_HIT_STYLES = 1;
 export const MAX_HIT_STYLES = 3;
 export const NAME_MAX = 18;
 
@@ -118,7 +118,7 @@ export function validateCharacter(c: Character): string[] {
   if (c.hitStyles.length < MIN_HIT_STYLES || c.hitStyles.length > MAX_HIT_STYLES) errs.push(`Pick ${MIN_HIT_STYLES}–${MAX_HIT_STYLES} hit styles.`);
   if (new Set(c.hitStyles).size !== c.hitStyles.length) errs.push('Each hit style can be picked once.');
   if (c.serveStyles.length < 1) errs.push('Pick at least one serve style.');
-  for (const id of c.hitStyles) if (STYLES[id]?.kind !== 'hit') errs.push(`Unknown hit style "${id}".`);
+  // Hit styles that were taken out of the game (lob, flat fast) may still be listed: they're ignored, not errors.
   for (const id of c.serveStyles) if (STYLES[id]?.kind !== 'serve') errs.push(`Unknown serve style "${id}".`);
   if (c.sprite.pixels && c.sprite.pixels.pixels.length !== c.sprite.pixels.w * c.sprite.pixels.h) errs.push('Sprite pixel data is the wrong size.');
   if (c.passives && (!Array.isArray(c.passives) || c.passives.some((p) => typeof p !== 'string'))) errs.push('Passive abilities are malformed.');

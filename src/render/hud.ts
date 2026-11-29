@@ -3,6 +3,7 @@
 import type { Theme } from '../theme';
 import { drawPixelType, INK, pixelTypeWidth, pxText } from './pixelFont';
 import { pixelFrame } from './frame';
+import { drawTensionBar } from './tension';
 import { controlRects } from '../input/touch';
 import { allCpu, controllerOf, teamSpots } from '../config';
 import type { Cup, TeamId } from '../core/types';
@@ -100,7 +101,7 @@ function freeBelowPanel(view: View, team: TeamId): { y: number; h: number } {
   const ml = mobileLayout(view);
   const r = controlRects({ ...ml, width: view.width, height: view.height, leftHanded: leftHandedHud });
   const aimSide = (team === 'A') !== leftHandedHud;
-  const topOfControls = aimSide ? r.pad.y : r.style[0].y;
+  const topOfControls = aimSide ? r.pad.y : r.hit.y;
   return { y: ml.top, h: topOfControls - ml.top - 6 };
 }
 let leftHandedHud = false;
@@ -227,37 +228,33 @@ function drawHud(ctx: CanvasRenderingContext2D, theme: Theme, v: View, game: Gam
     drawTeamPanel(ctx, theme, game, team, st.cups[team], x, M, teamW, TEAM_H, cpuTeam, pen?.team === team ? pen.id : null);
   }
 
-  // --- Status: one slim strip at the top saying whose turn it is, with small chips (misses, games, chain).
-  // Mobile mode leaves it out: each side column says what its team is doing.
-  const urgent = st.phase === 'penalty' || !!st.rally?.cupAtRisk;
-  let sy = M;
+  // --- Rally tension at the top: the flame bar and the rally's hit count (no words), with small
+  // chips under it (misses, games, a sink chain). It replaced the whose-turn strip.
   let stripBottom = M;
-  if (strip) {
-    const status = shortStatus(game);
-    const chips: string[] = [];
-    if (st.missCount) chips.push(`MISS ${st.missCount}/${game.cfg.serveTableMissLimit}`);
-    if (game.cfg.matchFormat === 'bestOf3') chips.push(`GAMES ${game.match.wins.A}-${game.match.wins.B}`);
-    if (st.sinkChain && st.sinkChain.length > 1) chips.push(`CHAIN X${st.sinkChain.length}`);
-    const chipW = chips.reduce((a, t) => a + pixelTypeWidth(t, 1) + 22, 0);
+  {
     const room = W - 2 * (teamW + M * 2);
-    const want = Math.min(pixelTypeWidth(status, 2), 360) + chipW + 30;
+    const bw = Math.max(200, Math.min(380, teams ? room : W - 2 * M));
     // Too narrow between the team panels: it drops below them.
-    if (teams && room < Math.min(want, 240)) sy = M + TEAM_H + 8;
-    const sw = Math.min(want, teams && sy === M ? room : W - 2 * M);
-    const sx = W / 2 - sw / 2;
-    pixelFrame(ctx, sx, sy, sw, 30, { edge: urgent ? c.penaltyCursor : c.uiEdge, fill: c.hudPanel3d, ink: c.ink });
-    const ink = urgent ? INK.gold : INK.cream;
-    pxText(ctx, status, sx + 14, sy + 15, 2, ink, 'left', sw - chipW - 28);
-    let cx = sx + sw - 10;
-    for (const t of chips.slice().reverse()) {
-      const w = pixelTypeWidth(t, 1) + 14;
-      cx -= w;
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
-      ctx.fillRect(cx, sy + 8, w, 14);
-      pxText(ctx, t, cx + w / 2 + 1, sy + 15, 1, INK.dim, 'center');
-      cx -= 8;
+    const by = teams && room < 220 ? M + TEAM_H + 8 : M;
+    stripBottom = drawTensionBar(ctx, game, W / 2, by, bw);
+    if (strip) {
+      const chips: string[] = [];
+      if (st.missCount) chips.push(`MISS ${st.missCount}/${game.cfg.serveTableMissLimit}`);
+      if (game.cfg.matchFormat === 'bestOf3') chips.push(`GAMES ${game.match.wins.A}-${game.match.wins.B}`);
+      if (st.sinkChain && st.sinkChain.length > 1) chips.push(`CHAIN X${st.sinkChain.length}`);
+      if (chips.length) {
+        const ws = chips.map((t) => pixelTypeWidth(t, 1) + 14);
+        let cx = W / 2 - (ws.reduce((a, b) => a + b, 0) + 8 * (chips.length - 1)) / 2;
+        const cy = stripBottom + 4;
+        chips.forEach((t, k) => {
+          ctx.fillStyle = 'rgba(0,0,0,0.55)';
+          ctx.fillRect(cx, cy, ws[k], 14);
+          pxText(ctx, t, cx + ws[k] / 2 + 1, cy + 7, 1, INK.dim, 'center');
+          cx += ws[k] + 8;
+        });
+        stripBottom = cy + 14;
+      }
     }
-    stripBottom = sy + 30;
   }
 
   // --- The referee's latest call: a small note under the strip that fades after a few seconds.
@@ -266,7 +263,8 @@ function drawHud(ctx: CanvasRenderingContext2D, theme: Theme, v: View, game: Gam
   const age = msg ? game.time - msg.time : Infinity;
   const life = 3.2;
   const penaltyHint = st.phase === 'penalty' ? (touchHud ? `Team ${st.penalty!.chooser}: tap a cup to pick it` : `Team ${st.penalty!.chooser}: aim keys pick a cup, hit key confirms (or click it)`) : '';
-  const note = penaltyHint || (msg && age < life ? msg.text : '');
+  // Routine calls (a good serve) aren't shown: the rule calls are.
+  const note = penaltyHint || (msg && age < life && msg.kind !== 'goodServe' ? msg.text : '');
   if (note) {
     ctx.font = theme.fonts.label;
     const nw = Math.min(W - 2 * M, ctx.measureText(note).width + 26);

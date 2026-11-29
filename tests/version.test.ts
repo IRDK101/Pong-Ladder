@@ -1,9 +1,9 @@
 import { MAJOR, UPDATE, updateLabel } from '../src/version';
 
 describe('update tracker', () => {
-  it('version 2 counts up by 0.01 per update (2.20 now)', () => {
-    expect([MAJOR, UPDATE]).toEqual([2, 20]);
-    expect(updateLabel()).toBe('v2.20');
+  it('version 2 counts up by 0.01 per update (2.21 now)', () => {
+    expect([MAJOR, UPDATE]).toEqual([2, 21]);
+    expect(updateLabel()).toBe('v2.21');
     expect(updateLabel(2, 1)).toBe('v2.01');
     expect(updateLabel(2, 2)).toBe('v2.02');
     expect(updateLabel(2, 10)).toBe('v2.10');

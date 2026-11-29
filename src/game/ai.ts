@@ -31,18 +31,16 @@ export interface CpuLevel {
   spinRate: number;
   /** Chance it reads heavy incoming spin and hits the opposite spin to cancel it. */
   counterRate: number;
-  /** Chance of using a non-default style on a hit. */
-  styleMix: number;
   /** Game seconds it waits before tossing a serve. */
   serveDelay: number;
 }
 
 export const CPU_LEVELS: Record<Difficulty, CpuLevel> = {
-  noob: { saveMiss: 0.1, timingSigma: 0.14, saveSigma: 0.17, whiff: 0.15, aimJitter: 0.3, cupRate: 0.25, spinRate: 0, counterRate: 0, styleMix: 0.05, serveDelay: 1.2 },
-  easy: { saveMiss: 0.04, timingSigma: 0.09, saveSigma: 0.11, whiff: 0.07, aimJitter: 0.2, cupRate: 0.4, spinRate: 0.05, counterRate: 0.15, styleMix: 0.15, serveDelay: 0.9 },
-  medium: { saveMiss: 0.04, timingSigma: 0.05, saveSigma: 0.065, whiff: 0.025, aimJitter: 0.1, cupRate: 0.7, spinRate: 0.2, counterRate: 0.45, styleMix: 0.3, serveDelay: 0.6 },
-  hard: { saveMiss: 0.04, timingSigma: 0.025, saveSigma: 0.035, whiff: 0.006, aimJitter: 0.04, cupRate: 0.9, spinRate: 0.35, counterRate: 0.75, styleMix: 0.4, serveDelay: 0.4 },
-  master: { saveMiss: 0.02, timingSigma: 0.012, saveSigma: 0.018, whiff: 0.002, aimJitter: 0.02, cupRate: 0.97, spinRate: 0.5, counterRate: 0.92, styleMix: 0.5, serveDelay: 0.3 },
+  noob: { saveMiss: 0.1, timingSigma: 0.14, saveSigma: 0.17, whiff: 0.15, aimJitter: 0.3, cupRate: 0.25, spinRate: 0, counterRate: 0, serveDelay: 1.2 },
+  easy: { saveMiss: 0.04, timingSigma: 0.09, saveSigma: 0.11, whiff: 0.07, aimJitter: 0.2, cupRate: 0.4, spinRate: 0.05, counterRate: 0.15, serveDelay: 0.9 },
+  medium: { saveMiss: 0.04, timingSigma: 0.05, saveSigma: 0.065, whiff: 0.025, aimJitter: 0.1, cupRate: 0.7, spinRate: 0.2, counterRate: 0.45, serveDelay: 0.6 },
+  hard: { saveMiss: 0.04, timingSigma: 0.025, saveSigma: 0.035, whiff: 0.006, aimJitter: 0.04, cupRate: 0.9, spinRate: 0.35, counterRate: 0.75, serveDelay: 0.4 },
+  master: { saveMiss: 0.02, timingSigma: 0.012, saveSigma: 0.018, whiff: 0.002, aimJitter: 0.02, cupRate: 0.97, spinRate: 0.5, counterRate: 0.92, serveDelay: 0.3 },
 };
 
 export const DIFFICULTY_LABELS: Record<Difficulty, string> = { noob: 'Noob', easy: 'Easy', medium: 'Medium', hard: 'Hard', master: 'Master' };
@@ -50,7 +48,7 @@ export const DIFFICULTY_LABELS: Record<Difficulty, string> = { noob: 'Noob', eas
 export class CpuController {
   private level: CpuLevel;
   /** Plan for the ball currently coming: when to swing, where to aim, which style. */
-  private plan: { key: string; swingAt: number; aim: { x: number; y: number }; style: 0 | 1 | 2; spin: SpinKey | null } | null = null;
+  private plan: { key: string; swingAt: number; aim: { x: number; y: number }; style: 0; spin: SpinKey | null } | null = null;
   private waitUntil: number | null = null;
 
   constructor(
@@ -102,8 +100,7 @@ export class CpuController {
       if (Math.abs(inc.top) >= Math.abs(inc.side) && Math.abs(inc.top) > 0.2) spin = inc.top > 0 ? 'back' : 'top';
       else if (Math.abs(inc.side) > 0.2) spin = inc.side > 0 ? 'left' : 'right';
     }
-    const style: 0 | 1 | 2 = serving || this.rng() > L.styleMix ? 0 : this.rng() < 0.5 ? 1 : 2;
-    return { key, swingAt, aim, style, spin };
+    return { key, swingAt, aim, style: 0, spin };
   }
 
   input(game: Game): TeamInput {

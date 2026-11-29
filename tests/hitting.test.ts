@@ -167,8 +167,9 @@ describe('spin from the direction held at the hit', () => {
   });
 
   it('a chosen spin overrides the style’s, and the Spin stat scales it', () => {
-    const fx = spinEffects(cfg, getStyle('lob'), NEUTRAL_STATS, 1, { type: 'top', dir: 1 });
-    expect(fx.topspin).toBeGreaterThan(0); // the lob's own backspin is replaced
+    const backy = { ...hit, spin: { type: 'back' as const, amount: 0.4 } };
+    const fx = spinEffects(cfg, backy, NEUTRAL_STATS, 1, { type: 'top', dir: 1 });
+    expect(fx.topspin).toBeGreaterThan(0); // the style's own backspin is replaced
     const side = spinEffects(cfg, hit, { ...NEUTRAL_STATS, spin: 10 }, 1, { type: 'side', dir: -1 });
     expect(side.curve).toBeLessThan(0);
     expect(Math.abs(side.curve)).toBeGreaterThan(Math.abs(spinEffects(cfg, hit, { ...NEUTRAL_STATS, spin: 1 }, 1, { type: 'side', dir: -1 }).curve));
@@ -250,6 +251,32 @@ describe('serve and fault flow', () => {
   });
 });
 
+describe('rally tension (the flame bar)', () => {
+  it('fills from 0 to 1 as a rally goes on, and makes shots less accurate as it rises', async () => {
+    const { pacedStyle, rallyTension } = await import('../src/game/game');
+    const c = makeConfig();
+    expect(rallyTension(c, 0)).toBe(0);
+    expect(rallyTension(c, 1)).toBe(0);
+    expect(rallyTension(c, 4)).toBeGreaterThan(0);
+    expect(rallyTension(c, 8)).toBeGreaterThan(rallyTension(c, 4));
+    expect(rallyTension(c, 12)).toBe(1);
+    expect(rallyTension(c, 40)).toBe(1);
+    expect(pacedStyle(c, hit, 1).scatterScale).toBe(hit.scatterScale);
+    expect(pacedStyle(c, hit, 12).scatterScale).toBeCloseTo(hit.scatterScale * (1 + c.hitting.tension.scatter));
+  });
+
+  it('the game clock runs a little faster in a long rally', () => {
+    const g = new Game(makeConfig(), () => 0.3);
+    const t0 = g.time;
+    g.update(0.1, { A: idleInput(), B: idleInput() });
+    const calm = g.time - t0;
+    Object.defineProperty(g, 'rallyHits', { get: () => 20, configurable: true });
+    const t1 = g.time;
+    g.update(0.1, { A: idleInput(), B: idleInput() });
+    expect((g.time - t1) / calm).toBeCloseTo(1 + g.cfg.hitting.tension.speed, 5);
+  });
+});
+
 describe('rallies build pace', () => {
   it('later returns fly lower, but a standard hit never drops under shoulder height for it', async () => {
     const { pacedStyle } = await import('../src/game/game');
@@ -258,7 +285,6 @@ describe('rallies build pace', () => {
     const late = pacedStyle(c, hit, 12).peak;
     expect(late).toBeLessThan(hit.peak);
     expect(late).toBeGreaterThan(c.shoulderHeight);
-    const flat = getStyle('flatFast');
-    expect(pacedStyle(c, flat, 30).peak).toBeGreaterThan(c.shoulderHeight);
+    expect(pacedStyle(c, { ...hit, peak: 0.7 }, 30).peak).toBeGreaterThan(c.shoulderHeight);
   });
 });

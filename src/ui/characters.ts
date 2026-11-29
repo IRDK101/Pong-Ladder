@@ -1,9 +1,8 @@
 // Character list and character creator/editor (HTML screens).
 
-import { MAX_HIT_STYLES, MIN_HIT_STYLES, NAME_MAX, newCharacter, validateCharacter, type Character, type Sprite } from '../core/character';
+import { NAME_MAX, newCharacter, validateCharacter, type Character, type Sprite } from '../core/character';
 import { characterBackSprite, characterSprite, COLOR_PARTS, composeBase, composeSprite, normalizeParts, PART_GROUPS, PART_LABELS, PART_OPTIONS, randomParts, SPRITE_H, SPRITE_W, spriteFromRgba, type PartKey } from '../core/sprite';
 import { STAT_INFO, STAT_KEYS, STAT_MAX, STAT_MIN, type Stats } from '../core/stats';
-import { getStyle, stylesOfKind } from '../core/styles';
 import type { GameConfig } from '../config';
 import type { AppStore } from '../data/storage';
 import type { Account } from '../data/shared';
@@ -72,7 +71,6 @@ export function characterCard(c: Character, level: number, extra: HTMLElement[] 
       h('div', { style: 'display:flex;flex-direction:column;gap:2px' }, nameTag(c.name, c.master, nameColorOf(c)), h('p', { class: 'dim' }, `Level ${level}`), badgeChips(c)),
     ),
     statBars(c.stats),
-    h('p', { class: 'dim', style: 'font-size:12px' }, `Hits: ${c.hitStyles.map((id) => getStyle(id).name).join(', ')}`),
     ...extra,
   );
 }
@@ -350,7 +348,7 @@ class CharacterEditor {
   /** Which group of parts the Look tabs show. */
   private group = 0;
   /** The designer's main tab. */
-  private tab: 'look' | 'stats' | 'styles' = 'look';
+  private tab: 'look' | 'stats' = 'look';
   /** The stat bars on the character's card (kept in step with the sliders). */
   private cardStats: HTMLElement | null = null;
   /** Editing a saved character (not making a new one). */
@@ -386,13 +384,11 @@ class CharacterEditor {
       ),
     );
     const spriteTools = this.mode === 'parts' ? this.partsPanel() : this.mode === 'draw' ? this.drawPanel() : this.uploadPanel();
-    const TABS: [typeof this.tab, string][] = [['look', 'Look'], ['stats', 'Stats'], ['styles', 'Hit styles']];
+    const TABS: [typeof this.tab, string][] = [['look', 'Look'], ['stats', 'Stats']];
     const body =
       this.tab === 'look'
         ? h('div', { class: 'box designer-body' }, h('div', { class: 'row spread' }, h('h2', {}, 'Look'), modeTabs), spriteTools)
-        : this.tab === 'stats'
-          ? this.statsPanel()
-          : this.stylesPanel();
+        : this.statsPanel();
     this.cardStats = h('div', { class: 'card-stats' }, statBars(c.stats));
 
     const panel = h(
@@ -524,57 +520,6 @@ class CharacterEditor {
         : chosen.length < MAX_PASSIVES && addable.length
           ? h('div', { class: 'chips' }, ...addable.map((p) => h('button', { title: p.description, onclick: () => (chosen.push(p.id), this.render()) }, `+ ${p.icon} ${p.name}`)))
           : null,
-    );
-  }
-
-  private stylesPanel(): HTMLElement {
-    const c = this.c;
-    const keyHint = ['plain hit key', 'Q (Team A) or . (Team B)', 'E (Team A) or / (Team B)'];
-    const chosen = h(
-      'div',
-      { style: 'display:flex;flex-direction:column;gap:6px' },
-      ...c.hitStyles.map((id, i) =>
-        h(
-          'div',
-          { class: 'row' },
-          h('span', { style: 'min-width:150px' }, `${i + 1}. ${getStyle(id).name}`),
-          h('span', { class: 'dim', style: 'font-size:12px;flex:1' }, keyHint[i]),
-          h('button', { disabled: i === 0, title: 'Move up', onclick: () => (([c.hitStyles[i - 1], c.hitStyles[i]] = [c.hitStyles[i], c.hitStyles[i - 1]]), this.render()) }, '↑'),
-          h('button', { disabled: c.hitStyles.length <= MIN_HIT_STYLES, onclick: () => (c.hitStyles.splice(i, 1), this.render()) }, 'Remove'),
-        ),
-      ),
-    );
-    const addable = stylesOfKind('hit').filter((s) => !c.hitStyles.includes(s.id));
-    return h(
-      'div',
-      { class: 'box', style: 'display:flex;flex-direction:column;gap:10px' },
-      h('h2', {}, 'Hit styles'),
-      h('p', { class: 'dim' }, `Pick ${MIN_HIT_STYLES}–${MAX_HIT_STYLES}. The first is the default.`),
-      chosen,
-      c.hitStyles.length < MAX_HIT_STYLES && addable.length
-        ? h('div', { class: 'chips' }, ...addable.map((s) => h('button', { onclick: () => (c.hitStyles.push(s.id), this.render()) }, `+ ${s.name}`)))
-        : null,
-      h('h2', {}, 'Serve styles'),
-      h(
-        'div',
-        { class: 'chips' },
-        ...stylesOfKind('serve').map((s) =>
-          h(
-            'label',
-            { class: 'check' },
-            h('input', {
-              type: 'checkbox',
-              checked: c.serveStyles.includes(s.id),
-              onchange: (e: Event) => {
-                if ((e.target as HTMLInputElement).checked) c.serveStyles.push(s.id);
-                else c.serveStyles = c.serveStyles.filter((x) => x !== s.id);
-                this.render();
-              },
-            }),
-            s.name,
-          ),
-        ),
-      ),
     );
   }
 

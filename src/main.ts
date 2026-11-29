@@ -18,8 +18,8 @@ import { mobileLayout, renderHud, setHudLeftHanded, setTouchHud } from './render
 import { setCameraZoom } from './render/camera';
 import { RulesScreen } from './ui/rules';
 import { CareerScreens } from './ui/career';
-import { applyCareerResult, careerCharacter, careerLevel, careerUnlocked, LADDER, newCareer, nextUnlock, opponentCharacter, pointsLeft, POINTS_PER_LEVEL, withLook } from './progress/career';
-import { HELP, SETTINGS, speedStepOf, Menu, drawEndScreen, drawHelp, drawMenu, menuLayout, rowRect, type MenuAction, type MenuExtras, type MenuKind } from './ui/menu';
+import { applyCareerResult, careerCharacter, careerLadder, careerLevel, careerUnlocked, newCareer, nextRung, nextUnlock, pointsLeft, POINTS_PER_LEVEL, withLook, type Rung } from './progress/career';
+import { HELP, SETTINGS, SPEED_STEPS, speedStepOf, Menu, drawEndScreen, drawHelp, drawMenu, menuLayout, rowRect, type MenuAction, type MenuExtras, type MenuKind } from './ui/menu';
 import { playerLevel } from './progress/unlocks';
 import { characterSprite } from './core/sprite';
 import { AppStore, memoryStore, newMatchRecord, type KeyValueStore, type MatchRecord } from './data/storage';
@@ -49,10 +49,12 @@ const baseCfg = makeConfig();
 // store is scaled by the device pixel ratio so text stays sharp.
 let view = makeView(baseCfg, theme, window.innerWidth, window.innerHeight);
 let dpr = 1;
+let sizedAs = '';
 function resize(): void {
   const w = Math.max(320, window.innerWidth);
   const h = Math.max(240, window.innerHeight);
   dpr = Math.min(2, window.devicePixelRatio || 1);
+  sizedAs = `${window.innerWidth}x${window.innerHeight}@${window.devicePixelRatio}`;
   canvas.width = Math.round(w * dpr);
   canvas.height = Math.round(h * dpr);
   canvas.style.width = `${w}px`;
@@ -61,6 +63,9 @@ function resize(): void {
 }
 resize();
 window.addEventListener('resize', resize);
+// Phones can report the old size when the resize event fires after turning: check again shortly
+// after, and every frame (see loop) in case the size changed without an event.
+window.addEventListener('orientationchange', () => [60, 250, 600].forEach((t) => setTimeout(resize, t)));
 
 const keyboard = new Keyboard(baseCfg);
 // Mobile mode: a drag pad and HIT button stand in for Player 1's keys, and only one-player modes are offered.
@@ -135,7 +140,10 @@ menu.careerAllowed = () => account.careerAllowed;
 menu.careerInfo = () => {
   const s = account.career;
   if (!s) return null;
-  return { next: s.beaten < LADDER.length ? LADDER[s.beaten].name : 'The Master (again)', rung: s.beaten, total: LADDER.length, level: careerLevel(s.xp).level, points: pointsLeft(s) };
+  const road = careerRoad();
+  const k = nextRung(s, road);
+  const done = road.length > 0 && road.every((r) => s.beatenIds.includes(r.id));
+  return { next: k < 0 ? '—' : `${road[k].char.name}${done ? ' (again)' : ''}`, rung: s.beaten, total: road.length, level: careerLevel(s.xp).level, points: pointsLeft(s) };
 };
 // The player's picks (table, characters, team), remembered in this browser.
 const selection = loadSelection(kv.getItem(SELECTION_KEY));
@@ -192,7 +200,7 @@ menu.onlineInfo = () => {
 };
 menu.accountInfo = () => {
   const who = account.me?.name || account.me?.email || '';
-  if (account.role === 'moderator') return { label: 'Moderator profile', hint: who ? `${who} · review, edit, approve` : 'review, edit, approve', alert: account.pendingCount() + account.pendingProfiles().length };
+  if (account.role === 'moderator') return { label: 'Your profile', hint: 'moderator · review & approve', alert: account.pendingCount() + account.pendingProfiles().length };
   if (account.role === 'player') return { label: 'Your profile', hint: `${account.myProfile?.name ?? who} · earning XP`, alert: 0 };
   if (account.role === 'pending') return { label: 'Your profile', hint: 'waiting for approval · no XP yet', alert: 0 };
   if (account.role === 'unregistered') return { label: 'Your profile', hint: 'make a profile to earn XP', alert: 0 };
@@ -810,7 +818,7 @@ const careerScreens = new CareerScreens(overlay, account, {
     leaveCareer();
     toMenu('Career deleted.');
   },
-});
+}, () => careerRoad());
 /** The free-play cup look, put aside while a career shows only its unlocked cups and drinks. */
 let freeLook: ReturnType<typeof cupLook> | null = null;
 function enterCareer(): void {
@@ -850,15 +858,28 @@ function createCareer(): void {
   );
 }
 /** The next match on the ladder: you (1v1) against the next opponent, on an unlocked table. */
+/** The road for the current career: the game's characters, weakest first, Masters on top. */
+function careerRoad(): Rung[] {
+  const s = account.career;
+  const me = s && careerCharacter(s);
+  return me ? careerLadder(account.everyone(), me) : [];
+}
 function startCareerMatch(): void {
   const s = account.career;
   const me = s && careerCharacter(s);
   if (!s || !me) return toMenu();
-  const rung = Math.min(s.beaten, LADDER.length - 1);
-  const opp = opponentCharacter(rung, me);
+  const road = careerRoad();
+  const rung = nextRung(s, road);
+  if (rung < 0) return toMenu();
+  const step = road[rung];
+  const opp = { ...step.char, id: step.id };
   const cfg = menu.config(baseCfg);
   cfg.teamSize = 1;
-  cfg.players = { mode: 'coop', cpu: LADDER[rung].cpu, mySide: 'A' };
+  cfg.players = { mode: 'coop', cpu: step.cpu, mySide: 'A' };
+  // The ball speeds up as you climb (the Speed setting doesn't apply to career matches).
+  const pace = SPEED_STEPS[Math.max(0, Math.min(SPEED_STEPS.length - 1, step.speedStep))];
+  cfg.physics.timeScale = pace.timeScale;
+  cfg.hitting.windowScale = pace.window;
   cfg.matchFormat = 'single';
   cfg.view = 'behindA';
   if (!careerUnlocked(s, 'table', cfg.design)) cfg.design = 'plain';
@@ -866,7 +887,7 @@ function startCareerMatch(): void {
     applyMoon(cfg, false);
     cfg.venue = 'saints';
   }
-  cfg.career = { rung };
+  cfg.career = { rung, opp: step.id, height: step.height };
   startMatch(cfg, quickRoster([me, opp], 1, Math.random, { 'A-left': me, 'A-right': me, 'B-left': opp, 'B-right': opp }));
 }
 /** A career match ended: its XP, levels and unlocks, and climbing the ladder. */
@@ -875,11 +896,12 @@ function recordCareer(g: Game): void {
   if (!s || !g.cfg.career) return;
   const won = g.engine.peek().winner === 'A';
   const sinks = lastStats?.A.sinks ?? 0;
-  const res = applyCareerResult(s, won, sinks);
+  const res = applyCareerResult(s, won, sinks, { id: g.cfg.career.opp, height: g.cfg.career.height });
   account.setCareer(res.save);
-  const opp = LADDER[g.cfg.career.rung]?.name ?? 'them';
+  const opp = g.participant({ team: 'B', side: 'left' }).name || 'them';
+  const real = !g.cfg.career.opp.startsWith('career-opp-');
   const bits = [`Road to Masters: +${res.xp} XP`];
-  if (res.climbed) bits.push(`you beat ${opp}!`);
+  if (res.climbed) bits.push(real ? `you beat ${opp}: unlocked as a teammate!` : `you beat ${opp}!`);
   if (res.levelsGained) bits.push(`LEVEL ${careerLevel(res.save.xp).level}! +${res.levelsGained * POINTS_PER_LEVEL} stat points`);
   if (res.unlocked.length) bits.push(`unlocked ${res.unlocked.map((u) => u.name).join(', ')}`);
   xpNote = bits.join(' · ');
@@ -966,12 +988,16 @@ function drawBackdrop(dt: number): void {
   renderGame3D(ctx, theme, view, d.game, 'behindA', false);
 }
 
+let inMatchClass = false;
 function frame(dt: number): void {
   // Menu music on the menus (and the screens opened from them), not during a match.
   if (screen === 'menu' || screen === 'panel' || screen === 'help') playMusic();
   else stopMusic();
   // Touch controls: during a match (not while paused), and just HIT and MENU on the end screens.
   const inMatch = screen === 'playing' || screen === 'gameEnd' || screen === 'matchEnd';
+  // Menus work in either orientation; a match asks for the phone on its side (and waits, paused).
+  if (inMatch !== inMatchClass) document.documentElement.classList.toggle('in-match', (inMatchClass = inMatch));
+  if (touch.enabled && screen === 'playing' && !paused && !online && view.height > view.width) showPause();
   touch.show(inMatch && !(screen === 'playing' && paused), screen !== 'playing');
   // The side columns: the scene is drawn between them during a match in mobile mode.
   if (touch.enabled && inMatch) {
@@ -984,11 +1010,6 @@ function frame(dt: number): void {
       setHudLeftHanded(prefs.leftHanded);
     }
   } else setSceneInset(0, 0);
-  if (touch.visible && game && screen === 'playing') {
-    const p = game.activePlayer(p1Team(game)) ?? { team: p1Team(game), side: 'left' as const };
-    const list = game.participant(p).hitStyles;
-    touch.setStyleNames(list.length > 1 ? game.styleFor(p, 'hit', 1).name : '', list.length > 2 ? game.styleFor(p, 'hit', 2).name : '');
-  }
   if (screen === 'panel') {
     drawBackdrop(dt);
     return;
@@ -1197,7 +1218,7 @@ function showPause(): void {
       'div',
       { class: 'panel pause-card' },
       h('h1', {}, online ? 'Leave the match?' : 'Paused'),
-      h('p', { class: 'dim' }, online ? 'The match is still going for the other player.' : 'Space: resume · R: restart · Esc: quit'),
+      online ? h('p', { class: 'dim' }, 'The match is still going for the other player.') : touch.enabled ? null : h('p', { class: 'dim' }, 'Space: resume · R: restart · Esc: quit'),
       h('div', { class: 'row', style: 'justify-content:center' }, ...buttons),
     ),
   );
@@ -1390,6 +1411,7 @@ function loop(now: number): void {
   last = now;
   // The next frame is booked first, so one bad frame can't stop the game for good.
   requestAnimationFrame(loop);
+  if (sizedAs !== `${window.innerWidth}x${window.innerHeight}@${window.devicePixelRatio}`) resize();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.imageSmoothingEnabled = false;
   try {

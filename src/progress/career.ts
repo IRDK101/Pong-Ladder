@@ -3,8 +3,10 @@
 // A career is one save per player (kept in their private progress record, so it
 // follows their profile). It has its own character, made at the start, who
 // begins with 1 in every stat; each career level gives stat points to spend.
-// Career XP comes from matches against a ladder of CPU opponents, beaten in
-// order, each tougher than the last. Levels also unlock tables, cups, drinks
+// Career XP comes from matches against a ladder of CPU opponents: the game's
+// own characters, weakest (by stat total) first and the Masters at the top,
+// beaten in order. Each rung is a sharper CPU and a faster ball; beating a
+// character unlocks them as a teammate. Levels also unlock tables, cups, drinks
 // and settings to use in career matches (free play keeps everything open).
 
 import type { Character, SpriteParts } from '../core/character';
@@ -23,8 +25,10 @@ export interface CareerSave {
   xp: number;
   /** Stat points put into each stat (every stat starts at 1). */
   spent: Record<StatKey, number>;
-  /** Ladder opponents beaten so far (the next one is LADDER[beaten]). */
+  /** How many ladder opponents have been beaten. */
   beaten: number;
+  /** The characters beaten (by id): each one is unlocked as a teammate. */
+  beatenIds: string[];
   played: number;
   won: number;
 }
@@ -76,7 +80,7 @@ export function newCareer(char: Character, now = new Date()): CareerSave {
   const spent = {} as Record<StatKey, number>;
   for (const k of STAT_KEYS) spent[k] = 0;
   const c: Character = { ...structuredClone(char), stats: careerStats({ spent } as CareerSave), master: false, passives: [] };
-  return { v: 1, startedAt: now.toISOString(), char: packChar(c), xp: 0, spent, beaten: 0, played: 0, won: 0 };
+  return { v: 1, startedAt: now.toISOString(), char: packChar(c), xp: 0, spent, beaten: 0, beatenIds: [], played: 0, won: 0 };
 }
 
 /** Replace the career character's look and name (stats stay the career's). */
@@ -92,7 +96,11 @@ export function cleanCareer(raw: unknown): CareerSave | null {
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0);
   const spent = {} as Record<StatKey, number>;
   for (const k of STAT_KEYS) spent[k] = Math.min(STAT_MAX - 1, num(r.spent?.[k]));
-  return { v: 1, startedAt: typeof r.startedAt === 'string' ? r.startedAt : new Date().toISOString(), char: r.char, xp: num(r.xp), spent, beaten: Math.min(LADDER.length, num(r.beaten)), played: num(r.played), won: num(r.won) };
+  // Saved online, an empty list can come back missing; ids are kept unique.
+  let ids = Array.isArray(r.beatenIds) ? [...new Set(r.beatenIds.filter((x): x is string => typeof x === 'string'))].slice(0, 500) : [];
+  // 2.20 saves only counted wins against the stand-in ladder: those become its first ids.
+  if (!Array.isArray(r.beatenIds) && num(r.beaten) > 0) ids = Array.from({ length: Math.min(LADDER.length, num(r.beaten)) }, (_, i) => `career-opp-${i}`);
+  return { v: 1, startedAt: typeof r.startedAt === 'string' ? r.startedAt : new Date().toISOString(), char: r.char, xp: num(r.xp), spent, beaten: Math.max(ids.length, num(r.beaten)), beatenIds: ids, played: num(r.played), won: num(r.won) };
 }
 
 // ------------------------------------------------------------------ unlocks
@@ -157,7 +165,7 @@ export interface Opponent {
 
 const S = (accuracy: number, power: number, spin: number, serve: number, saves: number): Stats => ({ accuracy, power, spin, serve, saves });
 
-/** The road: each opponent a step up (better stats, sharper CPU). */
+/** Stand-in opponents, for when the character collection hasn't loaded (or is empty). */
 export const LADDER: Opponent[] = [
   { name: 'Freshman Fred', blurb: 'First night in the basement', stats: S(2, 1, 1, 2, 1), cpu: 'noob', parts: { skin: 1, hairStyle: 1, hairColor: 3, shirtStyle: 0, shirtColor: 1, build: 7 } },
   { name: 'Lefty Lou', blurb: 'Only uses one hand', stats: S(2, 3, 2, 2, 2), cpu: 'noob', parts: { skin: 3, hairStyle: 6, hairColor: 0, shirtStyle: 2, shirtColor: 3, build: 1 } },
@@ -173,7 +181,7 @@ export const LADDER: Opponent[] = [
   { name: 'The Master', blurb: 'The end of the road', stats: S(9, 9, 9, 9, 9), cpu: 'master', parts: { skin: 11, hairStyle: 3, hairColor: 13, shirtStyle: 12, shirtColor: 7, accessory: 2, facialHair: 2, build: 10 } },
 ];
 
-/** An opponent as a playable character. */
+/** A stand-in opponent as a playable character. */
 export function opponentCharacter(i: number, base: Character): Character {
   const o = LADDER[Math.max(0, Math.min(LADDER.length - 1, i))];
   return {
@@ -183,10 +191,76 @@ export function opponentCharacter(i: number, base: Character): Character {
     master: i === LADDER.length - 1,
     stats: { ...o.stats },
     serveStyles: [...DEFAULT_SERVE_STYLES],
-    hitStyles: DEFAULT_HIT_STYLES.slice(0, 3),
+    hitStyles: [...DEFAULT_HIT_STYLES],
     sprite: { parts: { ...base.sprite.parts, ...o.parts }, pixels: null },
     passives: [],
   };
+}
+
+/** One step of the road: who, how sharp the CPU is, and how fast the ball goes. */
+export interface Rung {
+  id: string;
+  char: Character;
+  cpu: Difficulty;
+  /** Index into the Speed spectrum (0 Relaxed … 12 Masters). */
+  speedStep: number;
+  /** How far up the road, 0 (bottom) to 1 (top): scales the XP. */
+  height: number;
+  /** A stand-in (the collection had no characters). */
+  standIn: boolean;
+}
+
+const statTotal = (c: Character) => STAT_KEYS.reduce((a, k) => a + (c.stats[k] ?? 0), 0);
+
+/**
+ * The road: every character in the game (not career players), weakest first by
+ * stat total, with the Masters (starred) at the top. The CPU sharpens and the
+ * ball speeds up as you climb: everyday characters go from Noob to Hard and
+ * from a slow ball to Extreme; the Masters play as Master CPUs at Masters pace.
+ * With no characters to hand, the stand-in ladder is used.
+ */
+export function careerLadder(chars: readonly Character[], base: Character): Rung[] {
+  const pool = chars.filter((c) => !c.id.startsWith('career-'));
+  if (!pool.length) {
+    const n = LADDER.length;
+    return LADDER.map((o, i) => ({ id: `career-opp-${i}`, char: opponentCharacter(i, base), cpu: o.cpu, speedStep: Math.round(1 + (i / (n - 1)) * 11), height: i / (n - 1), standIn: true }));
+  }
+  const order = (a: Character, b: Character) => statTotal(a) - statTotal(b) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+  const plain = pool.filter((c) => !c.master).sort(order);
+  const masters = pool.filter((c) => c.master).sort(order);
+  const all = [...plain, ...masters];
+  const n = all.length;
+  const frac = (i: number, len: number) => (len > 1 ? i / (len - 1) : 1);
+  const CPU: Difficulty[] = ['noob', 'easy', 'medium', 'hard'];
+  return all.map((c, i) => {
+    const master = i >= plain.length;
+    const f = master ? frac(i - plain.length, masters.length) : frac(i, plain.length);
+    return {
+      id: c.id,
+      char: c,
+      cpu: master ? 'master' : CPU[Math.min(CPU.length - 1, Math.floor(f * CPU.length))],
+      // Slow + (1) up to Extreme (10) for everyday characters; Extreme + (11) to Masters (12) for the Masters.
+      speedStep: master ? Math.round(11 + f) : Math.round(1 + f * 9),
+      height: frac(i, n),
+      standIn: false,
+    };
+  });
+}
+
+/** The next rung to play: the lowest one not beaten yet (the top one again once all are beaten). */
+export function nextRung(save: CareerSave, ladder: readonly Rung[]): number {
+  if (!ladder.length) return -1;
+  const k = ladder.findIndex((r) => !rungBeaten(save, r));
+  return k < 0 ? ladder.length - 1 : k;
+}
+
+export function rungBeaten(save: CareerSave, r: Rung): boolean {
+  return save.beatenIds.includes(r.id);
+}
+
+/** Characters unlocked as teammates: the real characters beaten on the road. */
+export function unlockedTeammates(save: CareerSave, chars: readonly Character[]): Character[] {
+  return chars.filter((c) => save.beatenIds.includes(c.id));
 }
 
 // ------------------------------------------------------------------ results
@@ -200,17 +274,24 @@ export interface CareerResult {
   climbed: boolean;
 }
 
-/** XP for a career match: something for playing, more for winning, a little per cup sunk, more against tougher opponents. */
-export function careerMatchXp(won: boolean, cupsSunk: number, rung: number): number {
-  return Math.round((30 + (won ? 50 : 0) + cupsSunk * 4) * (1 + rung * 0.1));
+/** XP for a career match: something for playing, more for winning, a little per cup sunk, more higher up the road (height 0–1). */
+export function careerMatchXp(won: boolean, cupsSunk: number, height: number): number {
+  return Math.round((30 + (won ? 50 : 0) + cupsSunk * 4) * (1 + Math.max(0, Math.min(1, height)) * 1.1));
 }
 
-export function applyCareerResult(save: CareerSave, won: boolean, cupsSunk: number): CareerResult {
-  const rung = Math.min(save.beaten, LADDER.length - 1);
-  const xp = careerMatchXp(won, cupsSunk, rung);
+/** A career match's result against `opp` (the rung played): XP, levels, unlocks, and the character beaten. */
+export function applyCareerResult(save: CareerSave, won: boolean, cupsSunk: number, opp: { id: string; height: number }): CareerResult {
+  const xp = careerMatchXp(won, cupsSunk, opp.height);
   const before = careerLevel(save.xp).level;
-  const climbed = won && save.beaten < LADDER.length;
-  const next: CareerSave = { ...save, xp: save.xp + xp, played: save.played + 1, won: save.won + (won ? 1 : 0), beaten: climbed ? save.beaten + 1 : save.beaten };
+  const climbed = won && !save.beatenIds.includes(opp.id);
+  const next: CareerSave = {
+    ...save,
+    xp: save.xp + xp,
+    played: save.played + 1,
+    won: save.won + (won ? 1 : 0),
+    beaten: climbed ? save.beaten + 1 : save.beaten,
+    beatenIds: climbed ? [...save.beatenIds, opp.id] : save.beatenIds,
+  };
   const after = careerLevel(next.xp).level;
   const unlocked = CAREER_UNLOCKS.filter((u) => u.level > before && u.level <= after);
   return { save: next, xp, levelsGained: after - before, unlocked, climbed };
