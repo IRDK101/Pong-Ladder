@@ -351,6 +351,8 @@ function drawScene(b: CanvasRenderingContext2D, h: CanvasRenderingContext2D, f: 
   if (ball.status !== 'sunk' && !hidden) items.push({ depth: depthOf(ball.pos), draw: () => drawBall(h, theme, cfg, ch, game.ballShown(), ball.vel, ball.fx, out) });
   items.sort((a, c) => c.depth - a.depth);
   for (const it of items) it.draw();
+  // The crosshair hides under the cups once it's among them: a beacon over the cups shows where it is.
+  for (const team of ['A', 'B'] as TeamId[]) if (ui && showsAim(game, vp, team)) drawAimBeacon(h, theme, game, ch, team);
   if (ui) drawTimingRings(h, theme, game, ch);
   drawCupFx(h, theme, game, ch);
   drawCelebrations3D(h, theme, game, ch);
@@ -550,6 +552,54 @@ function drawAim(h: CanvasRenderingContext2D, theme: Theme, game: Game, cam: Cam
     line(h, cam, { x: t.x - d, y: t.y - d, z }, { x: t.x + d, y: t.y + d, z }, col, 2);
     line(h, cam, { x: t.x - d, y: t.y + d, z }, { x: t.x + d, y: t.y - d, z }, col, 2);
   } else disc(h, cam, c, 0.012, col, 10);
+}
+
+/**
+ * A beacon over the crosshair while it's among the cups (where the cups hide
+ * it): a dotted pole up from the aim point and a pixel arrow above the rims,
+ * in the crosshair's color, drawn over the cups.
+ */
+function drawAimBeacon(h: CanvasRenderingContext2D, theme: Theme, game: Game, cam: Camera, team: TeamId): void {
+  const cfg = game.cfg;
+  const style = game.currentStyle(team);
+  if (!style) return;
+  const t = game.aimTarget(team, game.aim[team], style);
+  const reach = cfg.cups.diameter / 2 + 0.07;
+  const near = game.cups.some((c) => c.team !== team && c.state !== 'removed' && Math.hypot(c.x - t.x, c.y - t.y) < reach);
+  if (!near) return;
+  const locked = game.aimLocked(team);
+  const flash = locked && Math.floor(game.time * 16) % 2 === 0;
+  const col = flash ? theme.colors.lockFlash : team === 'A' ? theme.colors.aimA : theme.colors.aimB;
+  const dark = theme.colors.ink;
+  const H = cfg.physics.cupHeight;
+  const bob = locked ? 0 : Math.sin(game.time * 5) * 0.008;
+  const foot = project(cam, { x: t.x, y: t.y, z: H * 0.5 });
+  const top = project(cam, { x: t.x, y: t.y, z: H + 0.07 + bob });
+  const unitRef = project(cam, { x: t.x, y: t.y + 0.016, z: H + 0.07 });
+  if (!foot || !top || !unitRef) return;
+  // One "pixel" of the arrow, sized with the view so it reads at any distance.
+  const u = Math.max(3, Math.min(6, Math.round(Math.hypot(unitRef.x - top.x, unitRef.y - top.y))));
+  const cx = Math.round(top.x);
+  const cy = Math.round(top.y);
+  // Dotted pole from the arrow's tip down toward the aim point.
+  const steps = Math.max(1, Math.floor((foot.y - cy) / (u * 2)));
+  for (let i = 1; i < steps; i++) {
+    const y = cy + i * u * 2;
+    h.fillStyle = dark;
+    h.fillRect(cx - Math.ceil(u / 2) - 1, y - 1, u + 2, u + 2);
+    h.fillStyle = col;
+    h.fillRect(cx - Math.ceil(u / 2), y, u, u);
+  }
+  // A downward pixel arrow: rows 7, 5, 3, 1 wide, with a dark outline and a light top edge.
+  const rows = [7, 5, 3, 1];
+  const y0 = cy - rows.length * u;
+  h.fillStyle = dark;
+  rows.forEach((w, i) => h.fillRect(cx - (w * u) / 2 - u, y0 + i * u - u, (w + 2) * u, u * 3));
+  h.fillStyle = col;
+  rows.forEach((w, i) => h.fillRect(cx - (w * u) / 2, y0 + i * u, w * u, u));
+  // A light glint on the top row, like the other pixel highlights.
+  h.fillStyle = 'rgba(255,255,255,0.6)';
+  h.fillRect(cx - (7 * u) / 2 + u, y0, 2 * u, u);
 }
 
 /**

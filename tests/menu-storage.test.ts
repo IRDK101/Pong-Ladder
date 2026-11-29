@@ -15,11 +15,10 @@ describe('pre-game menu', () => {
     const m = new Menu();
     m.tableLocked = (v) => v !== 'plain' && v !== 'pitch';
     expect(m.config().design).toBe('plain');
-    m.focus('table');
-    m.move(0, 1);
-    expect(m.config().design).toBe('pitch');
-    m.move(0, 1);
+    m.setDesign('saints'); // locked: refused
     expect(m.config().design).toBe('plain');
+    m.setDesign('pitch');
+    expect(m.config().design).toBe('pitch');
     m.tableLocked = (v) => v !== 'larks';
     expect(m.config().design).toBe('larks');
   });
@@ -36,32 +35,59 @@ describe('pre-game menu', () => {
     m.move(1, 0);
     expect(m.current).toBe('cpu');
     m.move(0, 1); // hard
-    m.focus('view');
-    m.move(0, 1); // split
+    m.setOption('view', 1); // split (on the House rules screen)
     expect(m.config()).toMatchObject({ players: { mode: 'coop', cpu: 'hard' }, view: 'split' });
   });
 
-  it('CPU level is dimmed in head-to-head, View against the CPU', () => {
+  it('CPU level is dimmed in head-to-head; the rules summary drops View against the CPU', () => {
     const m = new Menu();
     const row = (id: string) => m.rows().find((r) => r.id === id)!;
     expect(row('cpu').dim).toBe(true);
-    expect(row('view').dim).toBeFalsy();
+    expect(row('rules').value).toContain('Behind Team A');
     m.focus('players');
     m.move(0, 1);
     expect(row('cpu').dim).toBe(false);
-    expect(row('view').dim).toBe(true);
+    expect(row('rules').value).not.toContain('Behind Team A');
   });
 
-  it('changes house rules with left/right and wraps', () => {
+  it('Mode and CPU level open drop-down lists of every choice', () => {
     const m = new Menu();
-    m.focus('formation');
-    m.move(0, 1); // shrub
-    m.focus('match');
-    m.move(0, -1); // best of 3 (wraps backwards)
+    m.focus('cpu');
+    expect(m.activate()).toBeNull();
+    expect(m.dropdown).toEqual({ id: 'cpu', hi: 2 });
+    expect(m.optionLabels('cpu')).toEqual(['Noob', 'Easy', 'Medium', 'Hard', 'Master']);
+    m.move(1, 0);
+    m.move(1, 0);
+    m.activate();
+    expect(m.dropdown).toBeNull();
+    expect(m.config().players.cpu).toBe('master');
+    // Up from the top wraps to the bottom; left/right close the list without changing anything.
+    m.focus('players');
+    m.activate();
+    m.move(-1, 0);
+    expect(m.dropdown!.hi).toBe(5);
+    m.move(0, 1);
+    expect(m.dropdown).toBeNull();
+    expect(m.config().players.mode).toBe('versus');
+    // Clicking a list's row toggles it; each entry has a box on screen.
+    const i = m.rows().findIndex((r) => r.id === 'players');
+    m.click(i, 300);
+    expect(m.dropdownRects()).toHaveLength(6);
+    const b = m.dropdownRects()[3];
+    expect(m.dropdownAt(b.x + 5, b.y + 5)).toBe(3);
+    m.chooseDropdown(3);
+    expect(m.config()).toMatchObject({ teamSize: 1, players: { mode: 'coop' } });
+  });
+
+  it('house rules are set by index (the House rules screen); Speed stays on the home screen', () => {
+    const m = new Menu();
+    m.setOption('formation', 1); // shrub
+    m.setOption('match', 1); // best of 3
     m.focus('speed');
     m.move(0, -1); // one notch slower than the default (Normal)
-    m.focus('ski');
-    m.activate(); // on (activate cycles an option row)
+    m.setOption('ski', 1); // on
+    m.focus('rules');
+    expect(m.activate()).toBe('rules');
     const cfg = m.config();
     expect(cfg).toMatchObject({ formation: 'shrub', matchFormat: 'bestOf3', penaltyCupSelection: 'choose', skiCollision: true });
     expect(m.rows().map((r) => r.label)).not.toContain('Penalty cup');
@@ -93,36 +119,34 @@ describe('pre-game menu', () => {
       seen.push(m.current);
       m.move(1, 0);
     }
-    expect(seen).toEqual(['collection', 'quick', 'draft', 'online', 'characters', 'account', 'leaderboard', 'help', 'settings', 'backup']);
-    expect(m.current).toBe('collection'); // wrapped
-    const actions = seen.map((id) => (m.focus(id as never), m.activate()));
-    expect(actions).toEqual(['collection', 'quick', 'draft', 'online', 'characters', 'account', 'leaderboard', 'help', 'settings', 'backup']);
-    // Left from Quick match hops to the left column; the house-rules grid steps by column.
+    expect(seen).toEqual(['collection', 'quick', 'draft', 'online', 'characters', 'account', 'leaderboard', 'help', 'settings', 'collection']);
+    const actions = seen.slice(0, 9).map((id) => (m.focus(id as never), m.activate()));
+    expect(actions).toEqual(['collection', 'quick', 'draft', 'online', 'characters', 'account', 'leaderboard', 'help', 'settings']);
+    // Left from Quick match hops to the left column, which runs down to the rules.
     m.focus('quick');
     m.move(0, -1);
     expect(['players', 'cpu']).toContain(m.current);
-    m.focus('formation');
+    m.focus('table');
     m.move(1, 0);
-    expect(m.current).toBe('view');
+    expect(m.current).toBe('speed');
     m.move(1, 0);
-    expect(m.current).toBe('speed'); // the full-width Speed bar
-    m.focus('match');
-    m.move(1, 0);
-    expect(m.current).toBe('ski');
+    expect(m.current).toBe('rules');
   });
 
-  it('the Table row picks the design; the Spot row picks where in the basement', () => {
+  it('the Table & cups row opens the table screen, which sets the design and the spot', () => {
     const m = new Menu();
     expect(m.config()).toMatchObject({ design: 'plain', venue: 'saints' });
     m.focus('table');
-    m.move(0, 1);
+    expect(m.activate()).toBe('pickTable');
+    m.move(0, 1); // no cycling here: right hops to the other column
+    expect(m.config().design).toBe('plain');
+    m.setDesign('saints');
     expect(m.config().design).toBe('saints');
-    m.move(1, 0);
-    expect(m.current).toBe('spot');
-    m.move(0, 1);
+    m.setOption('spot', 1);
     expect(m.config().venue).toBe('spirits');
-    m.move(0, 1);
+    m.setOption('spot', 2);
     expect(m.config().venue).toBe('chain');
+    expect(m.rows().find((r) => r.id === 'table')!.value).toBe('Saints table');
   });
 
   it('builds an independent config each time', () => {
@@ -220,14 +244,13 @@ describe('local storage and backups', () => {
 });
 
 describe('clicking a setting', () => {
-  it('the right side (▶) steps forward and the left side (◀) steps back', () => {
+  it('a click on Mode opens its list; the Speed bar picks the notch under the pointer', () => {
     const m = new Menu();
-    const f = m.rows().findIndex((r) => r.id === 'formation');
-    m.valueZones.set('formation', { cx: 200, l: 150, r: 250 });
-    m.click(f, 245);
-    expect(m.rows()[f].value).toBe('Shrub · 7');
-    m.click(f, 155);
-    expect(m.rows()[f].value).toBe('Tree · 11');
+    const f = m.rows().findIndex((r) => r.id === 'players');
+    expect(m.click(f, 400)).toBeNull();
+    expect(m.dropdown?.id).toBe('players');
+    m.click(f, 400);
+    expect(m.dropdown).toBeNull();
     // The Speed bar: a click picks the notch under the pointer, from Relaxed at the left end to Masters at the right.
     const i = m.rows().findIndex((r) => r.id === 'speed');
     const bar = speedTrack(rowRect('speed'));
@@ -237,9 +260,9 @@ describe('clicking a setting', () => {
     expect(m.rows()[i].value).toBe('Masters');
     m.click(i, (bar.x0 + bar.x1) / 2);
     expect(m.rows()[i].value).toBe('Normal');
-    // The Table row: its arrows flip tables, the rest opens the picker.
+    // The Table & cups row opens its screen wherever it's clicked.
     const t = m.rows().findIndex((r) => r.id === 'table');
-    m.valueZones.set('table', { cx: 400, l: 300, r: 500 });
-    expect(m.click(t, 400)).toBe('pickTable');
+    expect(m.click(t, 490)).toBe('pickTable');
+    expect(m.click(t, 100)).toBe('pickTable');
   });
 });

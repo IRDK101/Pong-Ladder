@@ -1141,3 +1141,66 @@ Visual overhaul, still pixel art.
 The plum base from 2.08 is gone: panels, buttons and the HUD are back to the
 original near-black with dim-gold edges. The bright accents stay (gold, teal
 for selection and headings, coral, the per-stat bar colors).
+
+## Version 2.10
+
+**Phones.** On a touch device the game plays by touch, in landscape (portrait
+shows a "turn your phone sideways" screen). Bottom left is a drag pad that
+works like a trackpad: the crosshair moves by how far the thumb travels.
+Bottom right is a big HIT button with two buttons for the character's other
+hit styles, and a pause button sits at the bottom center (MENU on the end
+screens). Once the timing rings are up the aim is locked, and the way the
+thumb is moving on the pad when HIT goes down picks the spin, like a held
+direction key. The touch controls stand in for Player 1's keys (Team A, WASD),
+so every mode Player 1 can play works; "2v2 same team vs CPU" still needs a
+second player for the right teammate. During a touch match the camera frames
+the table a little closer, the HUD shrinks on short screens, the referee's bar
+moves up under the status pill and the key tags give way to touch hints.
+Short landscape screens (under 540 px tall) get a compact home screen: no
+logo, a one-line Collection row and bigger rows.
+
+**Aim stays on the table.** The crosshair stops at the table's edges as if
+against a wall: in a rally it can't leave the opponents' half, and when
+serving it can't leave the diagonal quarter the serve must land in. Among the
+cups, where the cups hide it, a pixel arrow on a dotted pole floats over the
+crosshair in the same color (it flashes with it once the shot is locked).
+Default aim speed is down from 2.0 to 1.85 of the full range per second.
+
+**Stats matter more.** Every stat effect's range is about 35% wider around the
+same middle (a 5.5 in everything still changes nothing): accuracy scatter
+1.5–0.5, serve scatter 1.55–0.45, spin 0.25–1.75, save window 0.66–1.34, and
+so on.
+
+**CPU levels.** Noob and Master join Easy, Medium and Hard. Noob is slow,
+loose and never adds spin; Master times almost perfectly, counters spin and
+goes for cups nearly every time (and drafts the best stat line).
+
+**Score panels.** The corner panels show each team's rack from above, laid
+out as on the table (points toward the middle): a solid disc is a full cup, a
+ring filled halfway is a cup down to half, a faint dotted outline is a cup
+that's gone, so the state reads at a glance whatever cups and drink are used.
+A cup just hit flashes, and the cup being picked for a penalty is outlined.
+Beside the rack: the team in pixel lettering, cups left in big digits, how
+many are at half, and who's playing.
+
+**One pixel frame.** HUD panels and the home screen's panels share a pixel
+frame (render/frame.ts): ink outline with notched corners, a colored inner
+edge, a lit top, a hard drop shadow and corner studs. Home-screen rows are
+chunky boxes in the same style.
+
+**Home screen.** Every label and value is in the pixel font (with a fallback
+for characters it lacks). Mode and CPU level open drop-down lists showing
+every choice (arrow keys or the pointer move through them, the hit key or a
+click picks, Escape or left/right closes). The Table & cups row opens one
+screen with a preview and four tabs: table, cups, drink and spot (where in the
+basement the table stands); nothing on it scrolls the home screen any more.
+The House rules panel keeps the Speed bar and one More rules row that opens
+the rest (cups, match, view, ski collision) on their own screen. Back up /
+restore moved into Settings.
+
+**Online test fix.** A host update sent just before a bounce that the guest
+has already drawn is now skipped (for up to a fifth of a second) instead of
+replayed, which made a ball that clipped the very edge of the table drop off
+the end for a few frames on the guest's screen. The online tests give the
+guest seeded randomness, so they're repeatable, and a new point's toss is no
+longer counted as the hit window "flickering".

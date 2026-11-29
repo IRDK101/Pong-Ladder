@@ -17,7 +17,9 @@ function run(seed: number, step = SPEED_STEPS[SPEED_STEPS.length - 1], ahead = 0
   const r = () => ((s = (s * 16807) % 2147483647), s / 2147483647);
   const host = new Game(cfg, r, genericRoster(1));
   host.rewindable = true;
-  const guest = new Game(cfg, Math.random, genericRoster(1));
+  // The guest gets its own seeded randomness too, so a run is repeatable.
+  let gs = seed * 7919 + 1;
+  const guest = new Game(cfg, () => ((gs = (gs * 48271) % 2147483647), gs / 2147483647), genericRoster(1));
   const a = new CpuController('A', 'hard', r);
   const toGuest: { due: number; n: ReturnType<Game['netState']> }[] = [];
   const toHost: { due: number; inp: ReturnType<typeof idleInput> }[] = [];
@@ -79,6 +81,8 @@ function run(seed: number, step = SPEED_STEPS[SPEED_STEPS.length - 1], ahead = 0
       backAt.push(`${guest.engine.peek().phase}:${(prevTime - guest.time).toFixed(3)}`);
     }
     const cue = !!guest.timingCue('B');
+    // A new point (the ball back in a server's hand) is not a flicker: a toss right after it opens a fresh window.
+    if (guest.engine.peek().phase === 'awaitServe' && guest.ball.status !== 'flying') cueClosedAt = -1;
     if (cueWas && !cue) cueClosedAt = f;
     if (!cueWas && cue && cueClosedAt >= 0 && f - cueClosedAt < 20) flickers++;
     cueWas = cue;

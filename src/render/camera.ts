@@ -85,13 +85,19 @@ export function projectPolygon(cam: Camera, pts: Vec3[]): { x: number; y: number
   return out.map((c) => projectCam(cam, c));
 }
 
+/** How much closer the cameras frame the table (1 = normal; phones zoom in a little). */
+let zoom = 1;
+export function setCameraZoom(z: number): void {
+  zoom = Math.max(0.5, Math.min(2, z));
+}
+
 /** The behind-the-shoulders camera for a team, sized to a viewport. */
 export function teamCamera(cfg: GameConfig, team: TeamId, width: number, height: number): Camera {
   const { length: L, width: W } = cfg.table;
   const c = cfg.camera;
   const back = team === 'A' ? -c.behind : L + c.behind;
   const look = team === 'A' ? L * c.lookAt : L * (1 - c.lookAt);
-  return lookAt({ x: back, y: W / 2, z: c.height }, { x: look, y: W / 2, z: c.lookHeight }, c.fovY, width, height);
+  return lookAt({ x: back, y: W / 2, z: c.height }, { x: look, y: W / 2, z: c.lookHeight }, c.fovY / zoom, width, height);
 }
 
 /** Aim-key frame matching a camera: screen-up and screen-right on the table plane. */

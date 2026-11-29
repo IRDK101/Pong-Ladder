@@ -45,6 +45,8 @@ export class SettingsScreen {
     /** Save the prefs and put them into effect. */
     private apply: () => void,
     private back: () => void,
+    /** Opens Back up / restore (null while it can't be used, such as mid-match). */
+    private backup: () => (() => void) | null = () => null,
   ) {}
 
   show(keep = false): void {
@@ -91,6 +93,19 @@ export class SettingsScreen {
         }),
         choice('Aim speed', 'How fast the marker moves (Shift still slows it)', [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']] as [AimPace, string][], p.aim, (v) => (p.aim = v)),
         full,
+        ...(() => {
+          const open = this.backup();
+          return open
+            ? [
+                h(
+                  'div',
+                  { class: 'box setting' },
+                  h('div', {}, h('b', {}, 'Back up / restore'), h('p', { class: 'dim', style: 'font-size:12px' }, 'Save your characters and progress to a file, or load one')),
+                  h('div', { class: 'chips' }, h('button', { onclick: () => open() }, 'Open')),
+                ),
+              ]
+            : [];
+        })(),
       ),
       keep,
     );

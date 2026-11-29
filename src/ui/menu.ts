@@ -8,11 +8,13 @@ import type { NameStyle } from '../progress/nameStyles';
 import { drawStyledName } from './nameStyle';
 import { updateLabel } from '../version';
 import { panel } from '../render/hud';
-import { drawPixelType, INK } from '../render/pixelFont';
+import { drawPixelType, INK, pixelTypeWidth, pxText } from '../render/pixelFont';
+import { pixelFrame } from '../render/frame';
 import { pixelText } from '../render/pixelText';
 import type { TeamStats } from '../game/stats';
 import { VENUE_ORDER, VENUES } from '../render/basement';
 import { DESIGN_ORDER, DESIGNS } from '../render/designs';
+import { DIFFICULTIES, DIFFICULTY_LABELS } from '../game/ai';
 
 interface Choice {
   label: string;
@@ -101,8 +103,11 @@ const cpu = (d: GameConfig['players']['cpu']) => (cfg: GameConfig) => {
   cfg.players.cpu = d;
 };
 
-type OptionId = 'players' | 'cpu' | 'view' | 'table' | 'spot' | 'formation' | 'match' | 'speed' | 'ski';
-export type RowId = OptionId | 'playingAs' | 'collection' | 'quick' | 'draft' | 'online' | 'characters' | 'account' | 'leaderboard' | 'help' | 'settings' | 'backup';
+export type OptionId = 'players' | 'cpu' | 'view' | 'table' | 'spot' | 'formation' | 'match' | 'speed' | 'ski';
+/** Home-screen rows. Spot, Cups, Match, View and Ski collision are set on the Table and House rules screens. */
+export type RowId = 'players' | 'cpu' | 'table' | 'speed' | 'rules' | 'playingAs' | 'collection' | 'quick' | 'draft' | 'online' | 'characters' | 'account' | 'leaderboard' | 'help' | 'settings';
+/** Rows that open a drop-down list of their values. */
+export type DropId = 'players' | 'cpu';
 
 const CHOICES: (Choice & { id: OptionId })[] = [
   {
@@ -117,7 +122,7 @@ const CHOICES: (Choice & { id: OptionId })[] = [
       { label: '1v1 custom line-up', apply: players('custom', 1) },
     ],
   },
-  { id: 'cpu', label: 'CPU level', values: [{ label: 'Medium', apply: cpu('medium') }, { label: 'Hard', apply: cpu('hard') }, { label: 'Easy', apply: cpu('easy') }] },
+  { id: 'cpu', label: 'CPU level', values: DIFFICULTIES.map((d) => ({ label: DIFFICULTY_LABELS[d], apply: cpu(d) })), start: 2 },
   { id: 'view', label: 'View', values: [{ label: 'Behind Team A', apply: set('view', 'behindA') }, { label: 'Split screen', apply: set('view', 'split') }] },
   { id: 'table', label: 'Table', values: DESIGN_ORDER.map((d) => ({ label: DESIGNS[d].name, apply: set('design', d) })) },
   { id: 'spot', label: 'Spot', values: VENUE_ORDER.map((v) => ({ label: VENUES[v].spot, apply: set('venue', v) })) },
@@ -128,9 +133,9 @@ const CHOICES: (Choice & { id: OptionId })[] = [
 ];
 
 const TABLE_ROW = CHOICES.findIndex((c) => c.id === 'table');
-const choiceIndex = (id: RowId) => CHOICES.findIndex((c) => c.id === id);
+const choiceIndex = (id: RowId | OptionId) => CHOICES.findIndex((c) => c.id === id);
 
-export type MenuAction = 'draft' | 'quick' | 'online' | 'leaderboard' | 'pickTable' | 'pickCharacters' | 'collection' | 'characters' | 'account' | 'help' | 'settings' | 'backup' | null;
+export type MenuAction = 'draft' | 'quick' | 'online' | 'leaderboard' | 'pickTable' | 'pickCharacters' | 'rules' | 'collection' | 'characters' | 'account' | 'help' | 'settings' | 'backup' | null;
 
 export interface MenuRow {
   id: RowId;
@@ -141,69 +146,87 @@ export interface MenuRow {
   picker?: boolean;
   /** Shown dimmed: doesn't apply to the chosen mode. */
   dim?: boolean;
+  /** Opens a drop-down list (Mode, CPU level). */
+  drop?: boolean;
 }
 
 // ------------------------------------------------------------------ layout
 // The title screen is laid out on a 1131×660 design, scaled to the screen.
-// Left: MATCH (mode, who you play as, which table, where) and HOUSE RULES
-// (a compact grid). Right: the Collection card (level, loot boxes), PLAY, MORE.
+// Left: MATCH (mode, CPU level, who plays, table and cups) and HOUSE RULES
+// (the speed bar and one row that opens the rest). Right: the Collection
+// card (level, loot boxes), PLAY, MORE.
 
 const LX = 56;
 const LW = 470;
 const RX = 588;
 const RW = 486;
-const CELL = (LW - 8) / 2;
-const RULES_Y = 466;
+const RULES_Y = 470;
 
-const RECTS: Record<RowId, { x: number; y: number; w: number; h: number }> = {
-  players: { x: LX, y: 228, w: LW, h: 29 },
-  cpu: { x: LX, y: 262, w: LW, h: 29 },
-  playingAs: { x: LX, y: 296, w: LW, h: 46 },
-  table: { x: LX, y: 347, w: LW, h: 46 },
-  spot: { x: LX, y: 398, w: LW, h: 29 },
-  formation: { x: LX, y: RULES_Y, w: CELL, h: 29 },
-  match: { x: LX + CELL + 8, y: RULES_Y, w: CELL, h: 29 },
-  view: { x: LX, y: RULES_Y + 34, w: CELL, h: 29 },
-  ski: { x: LX + CELL + 8, y: RULES_Y + 34, w: CELL, h: 29 },
-  speed: { x: LX, y: RULES_Y + 68, w: LW, h: 46 },
+type Box = { x: number; y: number; w: number; h: number };
+const RECTS: Record<RowId, Box> = {
+  players: { x: LX, y: 228, w: LW, h: 30 },
+  cpu: { x: LX, y: 263, w: LW, h: 30 },
+  playingAs: { x: LX, y: 298, w: LW, h: 46 },
+  table: { x: LX, y: 349, w: LW, h: 46 },
+  speed: { x: LX, y: RULES_Y, w: LW, h: 46 },
+  rules: { x: LX, y: RULES_Y + 52, w: LW, h: 42 },
   collection: { x: RX, y: 40, w: RW, h: 132 },
   quick: { x: RX, y: 228, w: RW, h: 44 },
   draft: { x: RX, y: 277, w: RW, h: 44 },
   online: { x: RX, y: 326, w: RW, h: 44 },
-  characters: { x: RX, y: 412, w: RW, h: 26 },
-  account: { x: RX, y: 442, w: RW, h: 26 },
-  leaderboard: { x: RX, y: 472, w: RW, h: 26 },
-  help: { x: RX, y: 502, w: RW, h: 26 },
-  settings: { x: RX, y: 532, w: RW, h: 26 },
-  backup: { x: RX, y: 562, w: RW, h: 26 },
+  characters: { x: RX, y: 412, w: RW, h: 28 },
+  account: { x: RX, y: 443, w: RW, h: 28 },
+  leaderboard: { x: RX, y: 474, w: RW, h: 28 },
+  help: { x: RX, y: 505, w: RW, h: 28 },
+  settings: { x: RX, y: 536, w: RW, h: 28 },
 };
 
 // Portrait (phones): one column on a 560-wide design — progress, play, match, rules, more.
 const PX = 28;
 const PW = 504;
-const PCELL = (PW - 8) / 2;
-const PORTRAIT: Record<RowId, { x: number; y: number; w: number; h: number }> = {
+const PORTRAIT: Record<RowId, Box> = {
   collection: { x: PX, y: 200, w: PW, h: 132 },
   quick: { x: PX, y: 372, w: PW, h: 46 },
   draft: { x: PX, y: 424, w: PW, h: 46 },
   online: { x: PX, y: 476, w: PW, h: 46 },
-  players: { x: PX, y: 564, w: PW, h: 29 },
-  cpu: { x: PX, y: 598, w: PW, h: 29 },
-  playingAs: { x: PX, y: 632, w: PW, h: 46 },
-  table: { x: PX, y: 683, w: PW, h: 46 },
-  spot: { x: PX, y: 734, w: PW, h: 29 },
-  formation: { x: PX, y: 804, w: PCELL, h: 29 },
-  match: { x: PX + PCELL + 8, y: 804, w: PCELL, h: 29 },
-  view: { x: PX, y: 838, w: PCELL, h: 29 },
-  ski: { x: PX + PCELL + 8, y: 838, w: PCELL, h: 29 },
-  speed: { x: PX, y: 872, w: PW, h: 46 },
-  characters: { x: PX, y: 960, w: PW, h: 29 },
-  account: { x: PX, y: 993, w: PW, h: 29 },
-  leaderboard: { x: PX, y: 1026, w: PW, h: 29 },
-  help: { x: PX, y: 1059, w: PW, h: 29 },
-  settings: { x: PX, y: 1092, w: PW, h: 29 },
-  backup: { x: PX, y: 1125, w: PW, h: 29 },
+  players: { x: PX, y: 564, w: PW, h: 32 },
+  cpu: { x: PX, y: 601, w: PW, h: 32 },
+  playingAs: { x: PX, y: 638, w: PW, h: 46 },
+  table: { x: PX, y: 689, w: PW, h: 46 },
+  speed: { x: PX, y: 778, w: PW, h: 46 },
+  rules: { x: PX, y: 830, w: PW, h: 42 },
+  characters: { x: PX, y: 914, w: PW, h: 32 },
+  account: { x: PX, y: 950, w: PW, h: 32 },
+  leaderboard: { x: PX, y: 986, w: PW, h: 32 },
+  help: { x: PX, y: 1022, w: PW, h: 32 },
+  settings: { x: PX, y: 1058, w: PW, h: 32 },
 };
+
+// Short landscape screens (phones turned sideways, small windows): no logo and no key legend,
+// the Collection card shrinks to one row, and everything else is bigger.
+const SH = 430;
+const SHORT: Record<RowId, Box> = {
+  players: { x: LX, y: 44, w: LW, h: 32 },
+  cpu: { x: LX, y: 81, w: LW, h: 32 },
+  playingAs: { x: LX, y: 118, w: LW, h: 46 },
+  table: { x: LX, y: 169, w: LW, h: 46 },
+  speed: { x: LX, y: 262, w: LW, h: 46 },
+  rules: { x: LX, y: 314, w: LW, h: 44 },
+  quick: { x: RX, y: 44, w: RW, h: 44 },
+  draft: { x: RX, y: 93, w: RW, h: 44 },
+  online: { x: RX, y: 142, w: RW, h: 44 },
+  characters: { x: RX, y: 232, w: RW, h: 30 },
+  account: { x: RX, y: 266, w: RW, h: 30 },
+  leaderboard: { x: RX, y: 300, w: RW, h: 30 },
+  help: { x: RX, y: 334, w: RW, h: 30 },
+  settings: { x: RX, y: 368, w: RW, h: 30 },
+  collection: { x: LX, y: 384, w: LW, h: 30 },
+};
+
+/** Which home-screen layout: the full landscape design, the tall phone one, or the short landscape one. */
+export type MenuKind = 'wide' | 'portrait' | 'short';
+const kindOf = (k: MenuKind | boolean | undefined): MenuKind => (k === true ? 'portrait' : k === false || k === undefined ? 'wide' : k);
+const RECTS_OF: Record<MenuKind, Record<RowId, Box>> = { wide: RECTS, portrait: PORTRAIT, short: SHORT };
 
 /** Narrow screens get the portrait layout. */
 export function isPortrait(v: { width: number; height: number }): boolean {
@@ -211,8 +234,8 @@ export function isPortrait(v: { width: number; height: number }): boolean {
 }
 
 /** Design-space rectangle of a menu row (for the screen's layout). */
-export function rowRect(id: RowId, portrait = false) {
-  return (portrait ? PORTRAIT : RECTS)[id];
+export function rowRect(id: RowId, kind: MenuKind | boolean = false) {
+  return RECTS_OF[kindOf(kind)][id];
 }
 
 /** The panels around groups of rows, with their headings. */
@@ -222,10 +245,10 @@ function groupOf(id: RowId): number {
 }
 
 const GROUPS: { title: string; ids: RowId[] }[] = [
-  { title: 'MATCH', ids: ['players', 'cpu', 'playingAs', 'table', 'spot'] },
-  { title: 'HOUSE RULES', ids: ['formation', 'match', 'view', 'ski', 'speed'] },
+  { title: 'MATCH', ids: ['players', 'cpu', 'playingAs', 'table'] },
+  { title: 'HOUSE RULES', ids: ['speed', 'rules'] },
   { title: 'PLAY', ids: ['quick', 'draft', 'online'] },
-  { title: 'MORE', ids: ['characters', 'account', 'leaderboard', 'help', 'settings', 'backup'] },
+  { title: 'MORE', ids: ['characters', 'account', 'leaderboard', 'help', 'settings'] },
 ];
 
 export class Menu {
@@ -304,22 +327,18 @@ export class Menu {
   }
 
   rows(): MenuRow[] {
-    const opt = (id: OptionId): MenuRow => {
+    const opt = (id: OptionId): MenuRow & { id: RowId } => {
       const i = choiceIndex(id);
-      return { id, label: CHOICES[i].label, value: CHOICES[i].values[this.pickOf(i)].label };
+      return { id: id as RowId, label: CHOICES[i].label, value: CHOICES[i].values[this.pickOf(i)].label };
     };
     const mode = this.picks ? this.modeNow() : 'versus';
     return [
-      opt('players'),
-      { ...opt('cpu'), dim: mode === 'versus' },
+      { ...opt('players'), drop: true },
+      { ...opt('cpu'), dim: mode === 'versus', drop: true },
       { id: 'playingAs', label: 'Players', value: this.playingAs(), action: 'pickCharacters', picker: true },
-      opt('table'),
-      opt('spot'),
-      opt('formation'),
-      opt('match'),
-      { ...opt('view'), dim: mode === 'coop' },
-      opt('ski'),
+      { ...opt('table'), label: 'Table & cups', value: this.tableLine(), action: 'pickTable', picker: true },
       opt('speed'),
+      { id: 'rules', label: 'More rules', value: this.rulesLine(), action: 'rules', picker: true },
       { id: 'collection', label: 'Collection', action: 'collection' },
       { id: 'quick', label: 'Quick match', action: 'quick' },
       { id: 'draft', label: 'Draft match', action: 'draft' },
@@ -329,8 +348,86 @@ export class Menu {
       { id: 'leaderboard', label: 'Leaderboard', action: 'leaderboard' },
       { id: 'help', label: 'How to play', action: 'help' },
       { id: 'settings', label: 'Settings', action: 'settings' },
-      { id: 'backup', label: 'Back up / restore', action: 'backup' },
     ];
+  }
+
+  /** The Table & cups row's value: the table and where it stands (the cup look is added by the home screen). */
+  tableLine(): string {
+    return CHOICES[TABLE_ROW].values[this.tablePick()].label;
+  }
+
+  /** The House rules row's summary. */
+  rulesLine(): string {
+    const v = (id: OptionId) => this.optionValue(id);
+    const view = this.modeNow() === 'coop' ? '' : ` · ${v('view')}`;
+    return `${v('formation')} · ${v('match')}${view} · Ski ${v('ski').toLowerCase()}`;
+  }
+
+  /** A setting's choices (for the Table and House rules screens and the drop-downs). */
+  optionLabels(id: OptionId): string[] {
+    return CHOICES[choiceIndex(id)].values.map((v) => v.label);
+  }
+  optionIndex(id: OptionId): number {
+    return this.pickOf(choiceIndex(id));
+  }
+  optionValue(id: OptionId): string {
+    return this.optionLabels(id)[this.optionIndex(id)];
+  }
+  /** Pick a setting's value by index (locked tables are refused). */
+  setOption(id: OptionId, k: number): void {
+    const ci = choiceIndex(id);
+    if (k < 0 || k >= CHOICES[ci].values.length) return;
+    if (ci === TABLE_ROW && this.tableLocked(DESIGN_ORDER[k])) return;
+    if (this.picks[ci] === k) return;
+    this.changeAt = { id: id as RowId, dir: Math.sign(k - this.picks[ci]), at: typeof performance !== 'undefined' ? performance.now() : 0 };
+    this.picks[ci] = k;
+    this.onChange();
+  }
+
+  // ------------------------------------------------------------ drop-down lists
+
+  /** The open drop-down list (Mode or CPU level) and its highlighted entry, or null. */
+  dropdown: { id: DropId; hi: number } | null = null;
+
+  openDropdown(id: DropId): void {
+    this.dropdown = { id, hi: this.optionIndex(id) };
+    this.dropAt = typeof performance !== 'undefined' ? performance.now() : 0;
+  }
+  closeDropdown(): void {
+    this.dropdown = null;
+  }
+  /** Pick entry `k` of the open list and close it. */
+  chooseDropdown(k: number): void {
+    const d = this.dropdown;
+    if (!d) return;
+    this.setOption(d.id, k);
+    this.dropdown = null;
+  }
+  private dropAt = 0;
+  /** 0..1 as the list unrolls. */
+  dropAmount(now: number): number {
+    const e = (now - this.dropAt) / 140;
+    return e >= 1 ? 1 : e <= 0 ? 0 : 1 - Math.pow(1 - e, 2);
+  }
+
+  /** Where the open list's entries sit (menu coordinates): under its row, or above it if it would run off the bottom. */
+  dropdownRects(portrait: MenuKind | boolean = false): Box[] {
+    const d = this.dropdown;
+    if (!d) return [];
+    const r = rowRect(d.id, portrait);
+    const n = this.optionLabels(d.id).length;
+    const ih = 28;
+    const k = kindOf(portrait);
+    const bottom = k === 'portrait' ? 1110 : k === 'short' ? SH - 6 : MENU_H - 8;
+    const below = r.y + r.h + 4 + n * ih <= bottom;
+    const y0 = below ? r.y + r.h + 4 : r.y - 4 - n * ih;
+    const x = r.x + Math.round(r.w * 0.38);
+    return Array.from({ length: n }, (_, k) => ({ x, y: y0 + k * ih, w: r.w - Math.round(r.w * 0.38), h: ih }));
+  }
+
+  /** The list entry at a point, or -1. */
+  dropdownAt(mx: number, my: number, portrait: MenuKind | boolean = false): number {
+    return this.dropdownRects(portrait).findIndex((b) => mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h);
   }
 
   private modeNow(): GameConfig['players']['mode'] {
@@ -345,6 +442,14 @@ export class Menu {
    * they hop to the nearest row in the other column.
    */
   move(dy: number, dx: number): void {
+    const dd = this.dropdown;
+    if (dd) {
+      // An open list: up/down walk it; left/right close it.
+      const n = this.optionLabels(dd.id).length;
+      if (dy) dd.hi = (dd.hi + dy + n) % n;
+      else if (dx) this.dropdown = null;
+      return;
+    }
     const rows = this.rows();
     const here = RECTS[rows[this.cursor].id];
     const cx = (r: { x: number; w: number }) => r.x + r.w / 2;
@@ -367,15 +472,14 @@ export class Menu {
         this.setSpeedStep(n);
         return;
       }
-      if (ci === TABLE_ROW) this.picks[TABLE_ROW] = this.tablePick();
-      // Locked tables are skipped.
-      for (let n = 0; n < k; n++) {
-        this.picks[ci] = (this.picks[ci] + dx + k) % k;
-        if (ci !== TABLE_ROW || !this.tableLocked(DESIGN_ORDER[this.picks[TABLE_ROW]])) break;
-      }
+      if (rows[this.cursor].action) {
+        // Rows that open a screen (Table & cups) hop columns instead.
+      } else {
+      this.picks[ci] = (this.picks[ci] + dx + k) % k;
       this.changeAt = { id: rows[this.cursor].id, dir: Math.sign(dx), at: typeof performance !== 'undefined' ? performance.now() : 0 };
       this.onChange();
       return;
+      }
     }
     // Hop columns, to the row nearest in height.
     const left = here.x < RX;
@@ -389,7 +493,7 @@ export class Menu {
   /** The row under the pointer (hover effect), or null. */
   hover: RowId | null = null;
   private pressAt: { id: RowId; at: number } | null = null;
-  private changeAt: { id: RowId; dir: number; at: number } | null = null;
+  private changeAt: { id: RowId | OptionId; dir: number; at: number } | null = null;
   private hoverT = new Map<RowId, number>();
   private slider: { x: number; y: number; w: number; h: number } | null = null;
   private lastFrame = 0;
@@ -449,7 +553,7 @@ export class Menu {
   }
 
   /** For a value that just changed: its direction, and 1..0 as the slide-in finishes (about 180 ms). */
-  changeAmount(id: RowId, now: number): { dir: number; e: number } | null {
+  changeAmount(id: RowId | OptionId, now: number): { dir: number; e: number } | null {
     if (!this.changeAt || this.changeAt.id !== id) return null;
     const e = 1 - (now - this.changeAt.at) / 180;
     return e > 0 ? { dir: this.changeAt.dir, e: e * e } : null;
@@ -465,12 +569,6 @@ export class Menu {
     return (this.slider = close ? { ...target } : n);
   }
 
-  /**
-   * A click (or tap) on row `i` at menu x `mx`. On a setting, the left side of
-   * the value (with ◀) steps back and the right side (with ▶) steps forward. On
-   * the Table row the arrows flip tables and the rest opens the picker. Other
-   * rows run their action.
-   */
   /** The Speed spectrum's notch (0 = Relaxed … 12 = Masters). */
   speedStep(): number {
     return this.picks[choiceIndex('speed')];
@@ -488,41 +586,51 @@ export class Menu {
   }
 
   /** The Speed notch under menu x `mx` on the bar (for clicks and drags). */
-  speedStepAt(mx: number, portrait = false): number {
+  speedStepAt(mx: number, portrait: MenuKind | boolean = false): number {
     const t = speedTrack(rowRect('speed', portrait));
     const f = (mx - t.x0) / (t.x1 - t.x0);
     return Math.max(0, Math.min(SPEED_STEPS.length - 1, Math.round(f * (SPEED_STEPS.length - 1))));
   }
 
-  click(i: number, mx: number, portrait = false): MenuAction {
+  /**
+   * A click (or tap) on row `i` at menu x `mx`: Mode and CPU level open (or
+   * close) their lists, the Speed bar picks the notch under the pointer, and
+   * other rows run their action.
+   */
+  click(i: number, mx: number, portrait: MenuKind | boolean = false): MenuAction {
     const rows = this.rows();
     const row = rows[i];
     if (!row) return null;
     this.cursor = i;
     this.pressed(row.id);
     if (row.action) return row.action;
-    const z = this.valueZones.get(row.id);
-    if (row.id === 'table') {
-      if (z && mx <= z.l + 22) return this.move(0, -1), null;
-      if (z && mx >= z.r - 22) return this.move(0, 1), null;
-      return 'pickTable';
+    if (row.drop) {
+      const id = row.id as DropId;
+      if (this.dropdown?.id === id) this.dropdown = null;
+      else this.openDropdown(id);
+      return null;
     }
     if (row.id === 'speed') {
       // The bar: a click picks the notch under the pointer.
       this.setSpeedStep(this.speedStepAt(mx, portrait));
       return null;
     }
-    this.move(0, z && mx < z.cx ? -1 : 1);
     return null;
   }
 
-  /** Activate the current row. Option rows cycle forward; action rows return their action. */
+  /** Activate the current row: a drop-down opens (or picks the highlighted entry); action rows return their action. */
   activate(): MenuAction {
+    if (this.dropdown) {
+      this.chooseDropdown(this.dropdown.hi);
+      return null;
+    }
     const row = this.rows()[this.cursor];
     this.pressed(row.id);
     if (row.action) return row.action;
-    // The Table row opens the table picker (left/right still flips through tables).
-    if (row.id === 'table') return 'pickTable';
+    if (row.drop) {
+      this.openDropdown(row.id as DropId);
+      return null;
+    }
     this.move(0, 1);
     return null;
   }
@@ -545,12 +653,13 @@ const speedThumb = new WeakMap<Menu, number>();
 /** The menu is laid out on a 1131×660 design (560×1070 in portrait) and scaled (uniformly, centered) to the screen. */
 export const MENU_W = 1131;
 export const MENU_H = 660;
-export function menuLayout(v: View): { s: number; ox: number; oy: number; portrait: boolean } {
+export function menuLayout(v: View): { s: number; ox: number; oy: number; portrait: boolean; kind: MenuKind } {
   const portrait = isPortrait(v);
+  const kind: MenuKind = portrait ? 'portrait' : v.height < 540 ? 'short' : 'wide';
   const W = portrait ? 560 : MENU_W;
-  const H = portrait ? 1190 : MENU_H;
+  const H = portrait ? 1190 : kind === 'short' ? SH : MENU_H;
   const s = Math.min(v.width / W, v.height / H);
-  return { s, ox: (v.width - W * s) / 2, oy: portrait ? Math.max(0, (v.height - H * s) / 2) : (v.height - H * s) / 2, portrait };
+  return { s, ox: (v.width - W * s) / 2, oy: portrait ? Math.max(0, (v.height - H * s) / 2) : (v.height - H * s) / 2, portrait, kind };
 }
 
 /** The end screens keep the landscape design (they're small panels). */
@@ -589,17 +698,16 @@ function logo(theme: Theme): HTMLCanvasElement {
 }
 
 function keyCap(ctx: CanvasRenderingContext2D, theme: Theme, x: number, y: number, label: string): number {
-  ctx.font = theme.fonts.label;
-  const w = Math.max(26, ctx.measureText(label).width + 14);
+  const w = Math.max(26, pixelTypeWidth(label, 1) + 16);
   panel(ctx, theme, x, y - 2, w, 26, theme.colors.uiEdge, theme.menu.key);
-  ctx.fillStyle = theme.colors.text;
-  ctx.textAlign = 'center';
-  ctx.fillText(label, x + w / 2, y + 10);
+  pxText(ctx, label, x + w / 2 + 1, y + 10, 1, INK.cream, 'center');
   return w + 5;
 }
 
 /** What the title screen shows besides the rows: the player's progress and picks. */
 export interface MenuExtras {
+  /** The cup look in words ("Red party cup · Lager"), for the Table & cups row. */
+  cupLine?: string;
   level: number;
   xpInto: number;
   xpSpan: number;
@@ -643,7 +751,7 @@ export function drawMenu(ctx: CanvasRenderingContext2D, theme: Theme, screen: Vi
   ctx.save();
   ctx.translate(L.ox, L.oy);
   ctx.scale(L.s, L.s);
-  drawMenuBody(ctx, theme, menu, note, extras, L.portrait);
+  drawMenuBody(ctx, theme, menu, note, extras, L.kind);
   ctx.restore();
   // The update number, small and dim in the bottom-left corner.
   ctx.save();
@@ -716,8 +824,10 @@ function crate(ctx: CanvasRenderingContext2D, theme: Theme, x: number, y: number
   }
 }
 
-function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, note: string, ex: MenuExtras, portrait: boolean): void {
-  const RR = portrait ? PORTRAIT : RECTS;
+function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, note: string, ex: MenuExtras, kind: MenuKind): void {
+  const portrait = kind === 'portrait';
+  const short = kind === 'short';
+  const RR = RECTS_OF[kind];
   const X0 = portrait ? PX : LX;
   const c = theme.colors;
   const m = theme.menu;
@@ -726,14 +836,14 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
   ctx.imageSmoothingEnabled = false;
   const lg = logo(theme);
   const nowT = performance.now();
-  const le = menu.enterAmount(nowT, 0);
+  const le = short ? 0 : menu.enterAmount(nowT, 0);
   ctx.save();
   ctx.globalAlpha = le;
   ctx.drawImage(lg, X0 - 4, 34 - (1 - le) * 20, lg.width * 4, lg.height * 4);
   ctx.restore();
   // Every few seconds a band of light sweeps across the logo.
   const sweep = (nowT % 5200) / 900;
-  if (sweep < 1 && le >= 1) {
+  if (sweep < 1 && le >= 1 && !short) {
     const sc = logoShine(lg, sweep);
     ctx.drawImage(sc, X0 - 4, 34, lg.width * 4, lg.height * 4);
   }
@@ -741,7 +851,7 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
   ctx.textBaseline = 'middle';
 
   const heading = (text: string, x: number, y: number) => drawPixelType(ctx, text, x, y + 2, 2, INK.teal);
-  // Panels: the same dark, 2px-bordered boxes as the in-game HUD, fitted around each group of rows.
+  // Panels: the game's pixel frame (ink outline, notched corners, gold inner edge, corner studs), fitted around each group.
   GROUPS.forEach((g, gi) => {
     const rs = g.ids.map((id) => RR[id]);
     const x0 = Math.min(...rs.map((r) => r.x));
@@ -753,11 +863,16 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
     ctx.save();
     ctx.globalAlpha = e;
     ctx.translate(0, (1 - e) * 18);
-    panel(ctx, theme, x0 - 14, y0 - 28, x1 - x0 + 28, y1 - y0 + 42, c.uiEdge, m.panel);
-    // A thin accent line across the top of each panel, drawn in as it arrives.
+    pixelFrame(ctx, x0 - 16, y0 - 32, x1 - x0 + 32, y1 - y0 + 48, { edge: c.uiEdge, fill: m.panel, accent: m.accent, ink: c.ink });
+    // The heading on a dark strip with a gold rule under it, drawn in as the panel arrives.
+    const hw = pixelTypeWidth(g.title, 2) + 14;
+    ctx.fillStyle = c.ink;
+    ctx.fillRect(x0 - 4, y0 - 26, hw, 20);
     ctx.fillStyle = m.accent;
-    ctx.fillRect(x0 - 12, y0 - 26, (x1 - x0 + 24) * e, 2);
-    heading(g.title, x0, y0 - 14);
+    ctx.fillRect(x0 - 4, y0 - 7, (x1 - x0 + 8) * e, 2);
+    ctx.fillStyle = 'rgba(255, 209, 102, 0.35)';
+    ctx.fillRect(x0 - 4, y0 - 5, (x1 - x0 + 8) * e, 1);
+    heading(g.title, x0 + 2, y0 - 18);
     ctx.restore();
   });
   /** A row's entrance (after its panel), as alpha and a slide. */
@@ -778,17 +893,28 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
   const now = performance.now();
   const dt = menu.frameDt(now);
   const curRow = rows[menu.cursor];
-  // Rows: a flat fill with a hairline edge and a faint top highlight.
+  // Rows: chunky pixel boxes, an ink outline with notched corners, a colored edge, a lit top and a dark base.
   const rowBox = (r: { x: number; y: number; w: number; h: number }, edge: string, fill: string) => {
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    ctx.fillRect(r.x, r.y + r.h, r.w, 2);
+    const x = Math.round(r.x);
+    const y = Math.round(r.y);
+    const w = Math.round(r.w);
+    const hh = Math.round(r.h);
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.fillRect(x + 2, y + hh + 1, w - 4, 2);
+    ctx.fillStyle = c.ink;
+    ctx.fillRect(x + 1, y - 1, w - 2, hh + 2);
+    ctx.fillRect(x - 1, y + 1, w + 2, hh - 2);
+    ctx.fillRect(x, y, w, hh);
     ctx.fillStyle = fill;
-    ctx.fillRect(r.x, r.y, r.w, r.h);
-    ctx.strokeStyle = edge;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
-    ctx.fillStyle = 'rgba(255, 240, 210, 0.05)';
-    ctx.fillRect(r.x + 1, r.y + 1, r.w - 2, 1);
+    ctx.fillRect(x + 1, y + 1, w - 2, hh - 2);
+    ctx.fillStyle = edge;
+    ctx.fillRect(x + 2, y + 1, w - 4, 1);
+    ctx.fillRect(x + 1, y + 2, 1, hh - 4);
+    ctx.fillRect(x + w - 2, y + 2, 1, hh - 4);
+    ctx.fillStyle = 'rgba(255, 240, 210, 0.07)';
+    ctx.fillRect(x + 2, y + 2, w - 4, 1);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(x + 2, y + hh - 3, w - 4, 2);
   };
   // Every row's own box first; then the gold highlight glides over to the selected row.
   for (const row of rows) {
@@ -808,17 +934,15 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
     // The highlight breathes gently.
     ctx.shadowColor = 'rgba(255, 214, 110, 0.5)';
     ctx.shadowBlur = 12 + 6 * Math.sin(now / 380) - pk * 8;
-    ctx.fillStyle = c.activeRing;
-    ctx.fillRect(slid.x + sh, slid.y + sh, slid.w - sh * 2, slid.h - sh * 2);
+    ctx.fillStyle = c.ink;
+    ctx.fillRect(slid.x - 1 + sh, slid.y - 1 + sh, slid.w + 2 - sh * 2, slid.h + 2 - sh * 2);
     ctx.restore();
-    ctx.fillStyle = 'rgba(0,0,0,0.16)';
-    ctx.fillRect(slid.x + sh, slid.y + slid.h - 3 - sh, slid.w - sh * 2, 3);
-    // A soft shine across the highlight.
-    const shine = ctx.createLinearGradient(0, slid.y, 0, slid.y + slid.h);
-    shine.addColorStop(0, 'rgba(255,255,255,0.22)');
-    shine.addColorStop(0.5, 'rgba(255,255,255,0)');
-    ctx.fillStyle = shine;
-    ctx.fillRect(slid.x + sh, slid.y + sh, slid.w - sh * 2, slid.h / 2);
+    ctx.fillStyle = c.activeRing;
+    ctx.fillRect(slid.x + 1 + sh, slid.y + 1 + sh, slid.w - 2 - sh * 2, slid.h - 2 - sh * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ctx.fillRect(slid.x + 2 + sh, slid.y + 2 + sh, slid.w - 4 - sh * 2, 2);
+    ctx.fillStyle = 'rgba(0,0,0,0.2)';
+    ctx.fillRect(slid.x + 2 + sh, slid.y + slid.h - 4 - sh, slid.w - 4 - sh * 2, 3);
     ctx.restore();
   }
 
@@ -862,40 +986,68 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
       ctx.fillStyle = `rgba(255, 228, 160, ${0.08 * ht})`;
       ctx.fillRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
       ctx.fillStyle = m.accent;
-      ctx.fillRect(r.x + 1, r.y + 1, Math.round(3 * ht), r.h - 2);
+      ctx.fillRect(r.x + 2, r.y + 2, Math.round(3 * ht), r.h - 4);
     }
     ctx.translate(on ? 0 : Math.round(ht * 3), 0);
     drawRowText(row, r, on, play);
     ctx.restore();
   });
+  drawDropdown();
   return drawNotes();
 
+  /** The open drop-down list (Mode or CPU level): every choice at once, the current one starred. */
+  function drawDropdown(): void {
+    const d = menu.dropdown;
+    if (!d) return;
+    const boxes = menu.dropdownRects(kind);
+    if (!boxes.length) return;
+    const labels = menu.optionLabels(d.id);
+    const cur = menu.optionIndex(d.id);
+    const e = menu.dropAmount(now);
+    const x = boxes[0].x;
+    const y0 = boxes[0].y;
+    const w = boxes[0].w;
+    const hgt = boxes.length * boxes[0].h;
+    const up = boxes[0].y < RR[d.id].y;
+    const shown = Math.max(1, Math.round(hgt * e));
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x - 12, up ? y0 + hgt - shown - 12 : y0 - 12, w + 24, shown + 24);
+    ctx.clip();
+    pixelFrame(ctx, x - 8, y0 - 8, w + 16, hgt + 16, { edge: m.accent, fill: 'rgba(14, 12, 10, 0.97)', accent: m.accent, ink: c.ink });
+    boxes.forEach((b, k) => {
+      const hi = k === d.hi;
+      if (hi) {
+        ctx.fillStyle = c.activeRing;
+        ctx.fillRect(b.x, b.y + 1, b.w, b.h - 2);
+        ctx.fillStyle = 'rgba(255,255,255,0.3)';
+        ctx.fillRect(b.x, b.y + 1, b.w, 2);
+      } else if (k > 0) {
+        ctx.fillStyle = 'rgba(255, 240, 210, 0.06)';
+        ctx.fillRect(b.x + 6, b.y, b.w - 12, 1);
+      }
+      const ink = hi ? INK.dark : k === cur ? INK.gold : INK.cream;
+      pxText(ctx, `${k === cur ? '★ ' : ''}${labels[k]}`, b.x + 12, b.y + b.h / 2, 2, ink, 'left', b.w - 24);
+    });
+    ctx.restore();
+  }
+
   /** The Speed row: a spectrum from Relaxed (left) to Masters (right), with a thumb on the picked notch. */
-  function drawSpeedBar(r: { x: number; y: number; w: number; h: number }, on: boolean, ink: string): void {
+  function drawSpeedBar(r: { x: number; y: number; w: number; h: number }, on: boolean): void {
     const n = SPEED_STEPS.length;
     const k = menu.speedStep();
     const t = speedTrack(r);
     const xAt = (i: number) => t.x0 + ((t.x1 - t.x0) * i) / (n - 1);
     const top = r.y + 14;
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left';
-    ctx.font = theme.fonts.label;
-    ctx.fillStyle = on ? ink : c.textDim;
-    ctx.fillText('Speed', r.x + 14, top);
+    const ink = on ? c.activeText : '#fff4dc';
+    pxText(ctx, 'Speed', r.x + 14, top, 2, on ? INK.dark : INK.dim);
     // The value, and how its pace compares with Normal.
     const st = SPEED_STEPS[k];
     const pace = Math.round((st.timeScale / SPEED_STEPS[SPEED_MID].timeScale) * 100);
-    ctx.textAlign = 'right';
-    ctx.font = theme.fonts.bar;
-    ctx.fillStyle = on ? ink : c.text;
-    const ch = menu.changeAmount('speed', now);
-    ctx.fillText(st.label, r.x + r.w - 14, top);
-    const vw = ctx.measureText(st.label).width;
-    ctx.font = theme.fonts.label;
-    ctx.fillStyle = on ? ink : c.textDim;
+    const vw = pxText(ctx, st.label, r.x + r.w - 14, top, 2, on ? INK.dark : INK.cream, 'right');
     ctx.save();
-    ctx.globalAlpha *= 0.75;
-    ctx.fillText(k === SPEED_MID ? 'realistic pace  ·' : `${pace}% pace  ·`, r.x + r.w - 22 - vw, top);
+    ctx.globalAlpha *= 0.8;
+    pxText(ctx, k === SPEED_MID ? 'realistic pace' : `${pace}% pace`, r.x + r.w - 26 - vw, top, 1, on ? INK.dark : INK.dim, 'right');
     ctx.restore();
     // The track: cool on the slow end, warm toward Masters.
     const grad = ctx.createLinearGradient(t.x0, 0, t.x1, 0);
@@ -903,8 +1055,8 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
     grad.addColorStop(0.5, '#e8d27a');
     grad.addColorStop(0.75, '#f08a3c');
     grad.addColorStop(1, '#e0413a');
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
-    ctx.fillRect(t.x0 - 1, t.y - 3, t.x1 - t.x0 + 2, 6);
+    ctx.fillStyle = c.ink;
+    ctx.fillRect(t.x0 - 2, t.y - 4, t.x1 - t.x0 + 4, 8);
     ctx.save();
     ctx.globalAlpha *= on ? 0.55 : 0.4;
     ctx.fillStyle = grad;
@@ -925,173 +1077,150 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
     const prev = speedThumb.get(menu) ?? tx;
     const gx = dt ? prev + (tx - prev) * (1 - Math.exp(-dt * 22)) : tx;
     speedThumb.set(menu, Math.abs(gx - tx) < 0.3 ? tx : gx);
+    const ch = menu.changeAmount('speed', now);
     const pop = ch ? ch.e : 0;
-    const R = 6 + pop * 2;
-    ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.5)';
-    ctx.shadowBlur = 4;
+    const R = Math.round(6 + pop * 2);
+    ctx.fillStyle = c.ink;
+    ctx.fillRect(Math.round(gx - R - 1), Math.round(t.y - R - 1), R * 2 + 2, R * 2 + 2);
     ctx.fillStyle = on ? ink : '#fff4dc';
     ctx.fillRect(Math.round(gx - R), Math.round(t.y - R), R * 2, R * 2);
-    ctx.restore();
     ctx.fillStyle = grad;
     ctx.fillRect(Math.round(gx - R + 2), Math.round(t.y - R + 2), R * 2 - 4, R * 2 - 4);
     if (on) {
       // Arrow hints at the ends while the row is selected.
-      ctx.font = theme.fonts.label;
-      ctx.fillStyle = ink;
-      ctx.textAlign = 'center';
-      if (k > 0) ctx.fillText('◀', r.x + 6, t.y);
-      if (k < n - 1) ctx.fillText('▶', r.x + r.w - 6, t.y);
+      if (k > 0) pxText(ctx, '◀', r.x + 4, t.y, 1, INK.dark);
+      if (k < n - 1) pxText(ctx, '▶', r.x + r.w - 4, t.y, 1, INK.dark, 'right');
     }
   }
 
+  /** Split a " · " list into at most two lines of about even length. */
+  function twoLines(text: string): string[] {
+    const parts = text.split(' · ');
+    if (parts.length < 3) return [text];
+    let best = 1;
+    let bestDiff = Infinity;
+    for (let k = 1; k < parts.length; k++) {
+      const d = Math.abs(parts.slice(0, k).join(' · ').length - parts.slice(k).join(' · ').length);
+      if (d < bestDiff) (bestDiff = d), (best = k);
+    }
+    return [parts.slice(0, best).join(' · '), parts.slice(best).join(' · ')];
+  }
+
   function drawRowText(row: MenuRow, r: { x: number; y: number; w: number; h: number }, on: boolean, play: boolean): void {
-    const ink = on ? c.activeText : c.text;
-    const mid = r.y + r.h / 2 - 1;
-    ctx.textBaseline = 'middle';
-    if (row.id === 'speed') return drawSpeedBar(r, on, ink);
+    const mid = r.y + r.h / 2;
+    const label = on ? INK.dark : INK.dim;
+    const value = on ? INK.dark : INK.cream;
+    const dimmed = !!row.dim && !on;
+    if (row.id === 'speed') return drawSpeedBar(r, on);
     if (row.value !== undefined) {
-      const cell = r.w < 300;
-      ctx.textAlign = 'left';
-      ctx.font = cell ? theme.fonts.label : theme.fonts.bar;
-      ctx.fillStyle = on ? ink : row.dim ? 'rgba(200, 190, 170, 0.35)' : c.textDim;
-      ctx.fillText(row.label, r.x + (cell ? 10 : 14), mid);
-      let right = r.x + r.w - 14;
-      if (row.picker && !on) {
-        ctx.font = theme.fonts.label;
-        ctx.fillStyle = c.textDim;
-        ctx.textAlign = 'right';
-        ctx.fillText('▸', right, mid);
-        right -= 16;
-      }
-      ctx.textAlign = 'right';
-      ctx.font = theme.fonts.bar;
-      ctx.fillStyle = on ? ink : row.dim ? 'rgba(220, 210, 190, 0.35)' : c.text;
-      const value = row.dim && !on ? (row.id === 'cpu' ? 'vs CPU only' : 'head-to-head only') : row.value;
-      const arrows = on && !row.picker;
-      const text = on ? (row.picker ? `${value}  ▸` : row.id === 'table' ? `◀ ${value} ▶` : `◀  ${value}  ▶`) : value;
-      const tw = ctx.measureText(text).width;
-      menu.valueZones.set(row.id, { cx: right - tw / 2, l: right - tw, r: right });
-      const ch = menu.changeAmount(row.id, now);
-      if (ch && arrows) {
-        // A changed value slides in from the side it came from; the arrow that was pressed nudges outward.
-        const aw = ctx.measureText(row.id === 'table' ? '◀ ' : '◀  ').width;
-        const vw = ctx.measureText(String(value)).width;
-        ctx.fillText(ch.dir > 0 ? '▶' : '◀', ch.dir > 0 ? right + ch.e * 3 : right - tw + ctx.measureText('◀').width - ch.e * 3, mid);
-        ctx.fillText(ch.dir > 0 ? '◀' : '▶', ch.dir > 0 ? right - tw + ctx.measureText('◀').width : right, mid);
-        ctx.save();
-        ctx.globalAlpha = 1 - 0.7 * ch.e;
-        ctx.fillText(String(value), right - tw + aw + vw + ch.dir * ch.e * 14, mid);
+      ctx.save();
+      if (dimmed) ctx.globalAlpha *= 0.4;
+      const right = r.x + r.w - 14;
+      if (row.id === 'table') {
+        // Label and the cup look on the left, a picture of the table, the table and its spot on the right.
+        pxText(ctx, row.label, r.x + 14, r.y + 15, 2, label);
+        pxText(ctx, ex.cupLine ?? '', r.x + 14, r.y + 33, 1, on ? INK.dark : INK.dim, 'left', 190);
+        const vw = pxText(ctx, `${row.value} ▶`, right, r.y + 15, 2, value, 'right', 200);
+        pxText(ctx, menu.optionValue('spot'), right, r.y + 33, 1, on ? INK.dark : INK.dim, 'right', 200);
+        menu.valueZones.set(row.id, { cx: right - vw / 2, l: right - vw, r: right });
+        if (ex.tableArt) {
+          const aw = 70;
+          const ax = r.x + 214;
+          ctx.fillStyle = c.ink;
+          ctx.fillRect(ax - 2, r.y + 5, aw + 4, aw / 2 + 4);
+          ctx.drawImage(ex.tableArt, ax, r.y + 7, aw, aw / 2);
+        }
         ctx.restore();
-      } else ctx.fillText(text, right, mid);
-      // Portraits of the picked characters, and a preview of the picked table.
+        return;
+      }
+      if (row.id === 'rules') {
+        pxText(ctx, row.label, r.x + 14, mid, 2, label);
+        const lines = twoLines(row.value);
+        pxText(ctx, '▶', right, mid, 2, on ? INK.dark : INK.gold, 'right');
+        lines.forEach((ln, k) => pxText(ctx, ln, right - 20, mid + (lines.length === 1 ? 0 : k ? 7 : -7), 1, value, 'right', r.w - 190));
+        ctx.restore();
+        return;
+      }
+      pxText(ctx, row.label, r.x + 14, mid, 2, label);
+      const shownValue = dimmed ? (row.id === 'cpu' ? 'vs CPU only' : row.value) : row.value;
+      const tail = row.drop ? ' ▼' : row.picker ? ' ▶' : '';
+      const ch = menu.changeAmount(row.id, now);
+      const nudge = ch ? ch.dir * ch.e * 8 : 0;
+      const vw = pxText(ctx, `${shownValue}${tail}`, right + nudge, mid, 2, value, 'right', r.w - 150);
+      menu.valueZones.set(row.id, { cx: right - vw / 2, l: right - vw, r: right });
+      // Portraits of the picked characters.
       if (row.id === 'playingAs') {
-        // The whole lineup as heads: Team A, "vs", Team B (yours outlined in gold). Dashed boxes are random.
+        // The whole lineup as heads: Team A, "vs", Team B (yours underlined in gold). Dashed boxes are random.
         const mineFirst = (ex.myTeamId ?? 'A') === 'A';
         const teams = mineFirst ? [ex.team, ex.otherTeam ?? []] : [ex.otherTeam ?? [], ex.team];
-        let px = r.x + 100;
+        let px = r.x + 112;
         teams.forEach((sprites, ti) => {
           const isMine = (ti === 0) === mineFirst;
           const x0 = px;
           for (const sp of sprites) {
             if (sp) ctx.drawImage(spriteCanvas(sp), 0, 0, sp.w, Math.round(sp.h * 0.75), px, r.y + 5, 28, 36);
             else {
-              ctx.strokeStyle = on ? ink : c.uiEdge;
+              ctx.strokeStyle = on ? c.activeText : c.uiEdge;
               ctx.setLineDash([3, 3]);
               ctx.strokeRect(px + 3, r.y + 7, 22, 32);
               ctx.setLineDash([]);
-              ctx.font = theme.fonts.label;
-              ctx.textAlign = 'center';
-              ctx.fillStyle = on ? ink : m.accent;
-              ctx.fillText('?', px + 14, mid);
+              pxText(ctx, '?', px + 14, mid, 2, on ? INK.dark : INK.gold, 'center');
             }
             px += 31;
           }
           if (isMine && sprites.length) {
-            ctx.fillStyle = on ? ink : m.accent;
+            ctx.fillStyle = on ? c.activeText : m.accent;
             ctx.fillRect(x0, r.y + r.h - 5, px - x0 - 3, 2);
           }
           if (ti === 0) {
-            ctx.font = theme.fonts.label;
-            ctx.textAlign = 'center';
-            ctx.fillStyle = on ? ink : c.textDim;
-            ctx.fillText('vs', px + 9, mid);
+            pxText(ctx, 'vs', px + 9, mid, 1, on ? INK.dark : INK.dim, 'center');
             px += 20;
           }
         });
-      } else if (row.id === 'table' && ex.tableArt) {
-        const ax = r.x + 80;
-        const aw = Math.min(76, r.w - tw - 110);
-        if (aw > 30) {
-          ctx.fillStyle = '#0d0b09';
-          ctx.fillRect(ax - 2, r.y + 5, aw + 4, aw / 2 + 4);
-          ctx.drawImage(ex.tableArt, ax, r.y + 7, aw, aw / 2);
-        }
       }
+      ctx.restore();
     } else {
-      ctx.textAlign = 'left';
-      if (play) drawPixelType(ctx, `${on ? '▶ ' : ''}${row.label}`, r.x + 16, mid, 3, on ? INK.dark : row.id === 'draft' ? INK.teal : row.id === 'online' ? INK.coral : INK.gold);
-      else {
-        ctx.font = theme.fonts.bar;
-        ctx.fillStyle = on ? ink : c.text;
-        ctx.fillText(`${on ? '▶ ' : ''}${row.label}`, r.x + 16, mid);
-      }
-      ctx.font = theme.fonts.label;
-      ctx.fillStyle = on ? ink : c.textDim;
-      ctx.textAlign = 'right';
+      if (play) drawPixelType(ctx, `${on ? '▶ ' : ''}${row.label.toUpperCase()}`, r.x + 16, mid, 3, on ? INK.dark : row.id === 'draft' ? INK.teal : row.id === 'online' ? INK.coral : INK.gold);
+      else pxText(ctx, `${on ? '▶ ' : ''}${row.label}`, r.x + 16, mid, 2, on ? INK.dark : INK.cream, 'left', r.w * 0.55);
+      const hint = on ? INK.dark : INK.dim;
       const oi = row.id === 'online' ? menu.onlineInfo() : null;
       if (oi?.challenges) badge(ctx, theme, r.x + r.w - 80, mid + 1, oi.challenges === 1 ? 'CHALLENGE!' : `${oi.challenges} CHALLENGES`);
-      else if (oi) ctx.fillText(oi.hint, r.x + r.w - 14, mid);
-      if (row.id === 'leaderboard') ctx.fillText(menu.leaderboardHint(), r.x + r.w - 14, mid);
+      else if (oi) pxText(ctx, oi.hint, r.x + r.w - 14, mid, 1, hint, 'right', r.w * 0.4);
+      if (row.id === 'leaderboard') pxText(ctx, menu.leaderboardHint(), r.x + r.w - 14, mid, 1, hint, 'right', r.w * 0.4);
       if (row.id === 'characters') {
         if (ex.newRewards) badge(ctx, theme, r.x + r.w - 70, mid + 1, `${ex.newRewards} NEW REWARD${ex.newRewards === 1 ? '' : 'S'}`);
       }
       if (row.id === 'account') {
         const info = menu.accountInfo();
         if (info.alert) badge(ctx, theme, r.x + r.w - 60, mid + 1, `${info.alert} TO REVIEW`);
-        else ctx.fillText(info.hint, r.x + r.w - 14, mid);
+        else pxText(ctx, info.hint, r.x + r.w - 14, mid, 1, hint, 'right', r.w * 0.4);
       }
       // Rows with nothing to say on the right get a small arrow: they open a screen.
-      const quiet = (row.id === 'characters' && !ex.newRewards) || (row.id === 'leaderboard' && !menu.leaderboardHint()) || row.id === 'help' || row.id === 'settings' || row.id === 'backup';
+      const quiet = (row.id === 'characters' && !ex.newRewards) || (row.id === 'leaderboard' && !menu.leaderboardHint()) || row.id === 'help' || row.id === 'settings';
       if (quiet && !play) drawPixelType(ctx, '▶', r.x + r.w - 14, mid, 1, on ? INK.dark : INK.gold, 'right');
     }
   }
 
   function drawNotes(): void {
+  if (short) {
+    if (note) pxText(ctx, note, RX, 418, 1, INK.gold, 'left', RW);
+    return;
+  }
   if (portrait) {
-    ctx.textAlign = 'left';
-    ctx.font = theme.fonts.label;
-    ctx.fillStyle = c.textDim;
-    ctx.fillText(note || 'Tap a row to choose. Playing needs a keyboard: WASD + Space, arrows + Enter.', PX, 1170);
+    pxText(ctx, note || 'Tap a row to choose.', PX, 1130, 1, INK.dim, 'left', PW);
     return;
   }
   // Controls legend.
   let x = LX;
   const y = 628;
-  ctx.textAlign = 'left';
-  ctx.font = theme.fonts.label;
-  ctx.fillStyle = c.teamA;
-  ctx.fillText('TEAM A', x, y + 11);
-  x += 62;
+  x += pxText(ctx, 'Team A', x, y + 11, 2, { ...INK.coral, bottom: c.teamA }) + 8;
   for (const k of ['W', 'A', 'S', 'D']) x += keyCap(ctx, theme, x, y, k);
-  x += keyCap(ctx, theme, x, y, 'SPACE') + 26;
-  ctx.textAlign = 'left';
-  ctx.font = theme.fonts.label;
-  ctx.fillStyle = c.teamB;
-  ctx.fillText('TEAM B', x, y + 11);
-  x += 62;
+  x += keyCap(ctx, theme, x, y, 'SPACE') + 22;
+  x += pxText(ctx, 'Team B', x, y + 11, 2, { ...INK.teal, top: '#dbe8ff', bottom: c.teamB }) + 8;
   for (const k of ['←', '↑', '↓', '→']) x += keyCap(ctx, theme, x, y, k);
-  x += keyCap(ctx, theme, x, y, 'ENTER') + 26;
-  ctx.textAlign = 'left';
-  ctx.font = theme.fonts.label;
-  ctx.fillStyle = c.textDim;
-  ctx.fillText('arrows move · ←→ change · hit key selects · M sound · F full screen', x, y + 11);
-  if (note) {
-    ctx.font = theme.fonts.hud;
-    ctx.fillStyle = m.accent;
-    ctx.textAlign = 'left';
-    ctx.fillText(note, LX, 604);
-  }
+  x += keyCap(ctx, theme, x, y, 'ENTER') + 22;
+  pxText(ctx, 'arrows move · hit key selects · M sound · F full screen', x, y + 11, 1, INK.dim, 'left', MENU_W - 40 - x);
+  if (note) pxText(ctx, note, LX, 604, 2, INK.gold, 'left', MENU_W - LX * 2);
   }
 }
 
@@ -1100,51 +1229,53 @@ function drawCollectionCard(ctx: CanvasRenderingContext2D, theme: Theme, r: { x:
   const c = theme.colors;
   const m = theme.menu;
   const alert = ex.boxes > 0 && !ex.nothingLeft;
+  if (r.h < 60) {
+    // The short layout: one row with the level, the XP bar and anything waiting.
+    pixelFrame(ctx, r.x - 4, r.y - 2, r.w + 8, r.h + 4, { edge: on ? c.activeRing : alert ? m.accent : c.uiEdge, fill: on ? m.rowActive : m.panel, ink: c.ink });
+    const mid = r.y + r.h / 2;
+    let x = r.x + 12;
+    x += drawPixelType(ctx, on ? '▶ COLLECTION' : 'COLLECTION', x, mid, 2, INK.gold) + 10;
+    x += pxText(ctx, `LV ${ex.level}`, x, mid, 2, INK.cream) + 12;
+    const bw = Math.max(40, r.x + r.w - 150 - x);
+    ctx.fillStyle = c.ink;
+    ctx.fillRect(x, mid - 5, bw, 10);
+    ctx.fillStyle = m.accent;
+    ctx.fillRect(x + 1, mid - 4, Math.round((bw - 2) * Math.min(1, ex.xpInto / Math.max(1, ex.xpSpan))), 8);
+    const extra = ex.boxes && !ex.nothingLeft ? `${ex.boxes} BOX${ex.boxes === 1 ? '' : 'ES'}!` : ex.pending ? `${ex.pending} TO REVIEW` : `${ex.xpInto}/${ex.xpSpan} XP`;
+    pxText(ctx, extra, r.x + r.w - 12, mid, 1, alert || ex.pending ? INK.gold : INK.dim, 'right');
+    return;
+  }
   panel(ctx, theme, r.x - 14, r.y - 8, r.w + 28, r.h + 16, on ? c.activeRing : alert ? m.accent : c.uiEdge, on ? m.rowActive : m.panel);
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   ctx.font = theme.fonts.label;
   ctx.fillStyle = m.accent;
   drawPixelType(ctx, on ? '▶ COLLECTION' : 'COLLECTION', r.x, r.y + 11, 2, INK.gold);
-  ctx.font = theme.fonts.label;
-  ctx.fillStyle = c.textDim;
-  ctx.textAlign = 'right';
-  if (ex.offline) ctx.fillText('saved in this browser', r.x + r.w, r.y + 10);
+  if (ex.offline) pxText(ctx, 'saved in this browser', r.x + r.w, r.y + 11, 1, INK.dim, 'right');
   // Level and XP bar.
-  ctx.textAlign = 'left';
-  ctx.font = theme.fonts.title;
-  ctx.fillStyle = c.text;
-  if (ex.me) {
-    // The player's styled name, then their level.
-    const w = drawStyledName(ctx, ex.me.name, ex.me.style, r.x, r.y + 40, theme.fonts.title, r.w - 200, performance.now());
-    ctx.font = theme.fonts.label;
-    ctx.fillStyle = c.textDim;
-    ctx.textAlign = 'left';
-    ctx.fillText(`LV ${ex.level}`, r.x + w + 10, r.y + 41);
-  } else ctx.fillText(`Level ${ex.level}`, r.x, r.y + 40);
   const bx = r.x;
   const by = r.y + 58;
   const bw = r.w - 92;
-  ctx.fillStyle = '#0d0b09';
-  ctx.fillRect(bx, by, bw, 10);
+  if (ex.me) {
+    // The player's styled name, then their level.
+    const w = drawStyledName(ctx, ex.me.name, ex.me.style, r.x, r.y + 40, theme.fonts.title, r.w - 200, performance.now());
+    pxText(ctx, `LV ${ex.level}`, r.x + w + 10, r.y + 41, 2, INK.dim);
+  } else pxText(ctx, `Level ${ex.level}`, r.x, r.y + 40, 3, INK.cream);
+  pxText(ctx, `${ex.xpInto} / ${ex.xpSpan} XP`, bx + bw, r.y + 41, 1, INK.dim, 'right');
+  ctx.fillStyle = c.ink;
+  ctx.fillRect(bx - 1, by - 1, bw + 2, 12);
   ctx.fillStyle = '#2e2820';
   ctx.fillRect(bx + 1, by + 1, bw - 2, 8);
   ctx.fillStyle = m.accent;
-  ctx.fillRect(bx + 1, by + 1, Math.round((bw - 2) * Math.min(1, ex.xpInto / Math.max(1, ex.xpSpan))), 8);
-  ctx.font = theme.fonts.label;
-  ctx.fillStyle = c.textDim;
-  ctx.textAlign = 'right';
-  ctx.fillText(`${ex.xpInto} / ${ex.xpSpan} XP`, bx + bw, r.y + 40);
+  const xpw = Math.round((bw - 2) * Math.min(1, ex.xpInto / Math.max(1, ex.xpSpan)));
+  ctx.fillRect(bx + 1, by + 1, xpw, 8);
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.fillRect(bx + 1, by + 1, xpw, 2);
   // What's waiting.
-  ctx.textAlign = 'left';
-  ctx.font = theme.fonts.bar;
-  let msg = ex.openToAll ? 'Every table and character is unlocked for now' : ex.progressNote ? ex.progressNote : ex.allAccess ? 'Moderator: every table and character unlocked' : ex.boxes && !ex.nothingLeft ? `LEVEL UP!  ${ex.boxes} loot box${ex.boxes === 1 ? '' : 'es'} to open` : ex.boxes ? `${ex.boxes} box${ex.boxes === 1 ? '' : 'es'} saved for new unlocks` : `Next loot box at level ${ex.level + 1}`;
+  let msg = ex.openToAll ? 'Everything is unlocked for now' : ex.progressNote ? ex.progressNote : ex.allAccess ? 'Moderator: everything unlocked' : ex.boxes && !ex.nothingLeft ? `LEVEL UP!  ${ex.boxes} loot box${ex.boxes === 1 ? '' : 'es'} to open` : ex.boxes ? `${ex.boxes} box${ex.boxes === 1 ? '' : 'es'} saved for new unlocks` : `Next loot box at level ${ex.level + 1}`;
   if (ex.pending) msg += `  ·  ${ex.pending} to review`;
-  ctx.fillStyle = alert || ex.pending || ex.progressNote ? m.accentWarm : c.textDim;
-  ctx.fillText(msg, r.x, r.y + 92);
-  ctx.font = theme.fonts.label;
-  ctx.fillStyle = c.textDim;
-  if (ex.openToAll && ex.progressNote) ctx.fillText(ex.progressNote, r.x, r.y + 116);
+  pxText(ctx, msg, r.x, r.y + 90, 2, alert || ex.pending || ex.progressNote ? INK.gold : INK.dim, 'left', r.w - 4);
+  if (ex.openToAll && ex.progressNote) pxText(ctx, ex.progressNote, r.x, r.y + 114, 1, INK.dim, 'left', r.w - 4);
   crate(ctx, theme, r.x + r.w - 54, r.y + 22, alert);
   if (alert) badge(ctx, theme, r.x + r.w - 6, r.y + 26, String(ex.boxes));
   else if (ex.pending) badge(ctx, theme, r.x + r.w - 6, r.y + 26, String(ex.pending));
@@ -1427,7 +1558,7 @@ export function drawEndScreen(ctx: CanvasRenderingContext2D, theme: Theme, scree
 
 export const HELP: [string, string][] = [
   ['Keys', 'Team A: WASD to aim, Space to hit.  Team B: arrow keys to aim, Enter to hit.  Press Q / E (Team A) or . / / (Team B) to hit with a character\u2019s other hit styles (no need for the hit key). Esc pauses (R restarts from the pause card, or rematches after a match).'],
-  ['Aim', 'The marker on the table is where your shot will land, and it stays where you leave it. Hold Shift (left Shift for WASD, right Shift for the arrows) to move it slowly for fine adjustments. Up/down is deeper/shorter, left/right is across. It turns red with an X when you are aiming off the table. To sink a cup, put the marker right over it.'],
+  ['Aim', 'The marker on the table is where your shot will land, and it stays where you leave it. Hold Shift (left Shift for WASD, right Shift for the arrows) to move it slowly for fine adjustments. Up/down is deeper/shorter, left/right is across. It stops at the table’s edges (and, when serving, at the edges of the quarter you serve into). To sink a cup, put the marker right over it: among the cups an arrow floats over it so you can still see where it is.'],
   ['Hit', 'After the ball bounces on your side, a colored ring closes in on a white ring around the ball. Hit as they meet: yellow is early, green is right, red is late. Early hits land short, late ones long, and the further from perfect, the less accurate the shot. Fast balls, long rallies and balls far from you leave less time.'],
   ['Spin', 'Once the rings appear, your marker flashes: your aim is locked. The direction you hold as you hit adds spin: forward = topspin, back = backspin, sideways = sidespin. Works on serves too. Spin on the ball you return pushes your shot (topspin long, backspin short, sidespin wide) unless you hit the opposite spin to cancel it; the same spin adds to yours.'],
   ['Serve', 'Hit to toss, then hit again as the rings meet. The ball must bounce once on your side, then land in the diagonal quarter. Two serves off the table cost half a cup. A serve that hits the other team\u2019s cups also costs half a cup, and they pick which one.'],
@@ -1436,8 +1567,10 @@ export const HELP: [string, string][] = [
   ['Speed', 'The Speed bar runs from Relaxed (left) through Normal (the middle, the realistic pace) to Masters (right), with small steps in between: further right plays faster with smaller timing windows (saves included). Click or drag the bar, or use \u25c0 \u25b6.'],
   ['Turns', 'Teammates alternate hits. The yellow tag and floor ring show who is up.'],
   ['Modes', '2v2 head-to-head (split screen gives each team its own camera), or 2v2 same team vs the CPU (WASD = left teammate, arrows = right). 1v1: one player a side makes every hit and serves from alternating halves. Custom line-up: in Players, set each spot to P1 (WASD), P2 (arrows) or the CPU, in any mix (a CPU partner, three CPUs, or CPUs only to watch).'],
-  ['Settings', 'Sound volume (M mutes at any time), how fast the aim marker moves, and full screen (F). Also on the pause card.'],
-  ['Cups', 'The Table row opens table and cups: pick a cup style (clear, red or blue party cup, wine glass) and a drink. It only changes how your screen looks.'],
+  ['Settings', 'Sound volume (M mutes at any time), how fast the aim marker moves, full screen (F), and Back up / restore. Also on the pause card.'],
+  ['Table', 'Table & cups opens a screen with four tabs: the table design, the cups (clear, red or blue party cup, wine glass), the drink, and where in the basement the table stands. Cups and drink only change how your screen looks.'],
+  ['Rules', 'Mode and CPU level (Noob to Master) open lists of every choice. More rules holds the cup formation, single game or best of 3, the view and ski collision.'],
+  ['Scores', 'The corner panels show each team\u2019s rack from above: a solid cup is full, a ring filled halfway is down to half, a faint dotted outline is gone.'],
   ['Unlocks', 'Character XP adds up to your player level. Each level gives a loot box (Collection) with a new table or character. On a shared keyboard, Players sets your team, which earns the XP.'],
   ['Players', 'The Players row picks your characters, and against the CPU also who the CPU plays as (any character, even locked ones). Spots left on Random get a new character each match.'],
 ];

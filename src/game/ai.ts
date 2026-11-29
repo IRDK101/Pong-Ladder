@@ -10,7 +10,9 @@ import { idleInput, type ControlFrame, type Game, type TeamInput } from './game'
 type SpinKey = 'top' | 'back' | 'left' | 'right';
 import { apexOffset } from './shot';
 
-export type Difficulty = 'easy' | 'medium' | 'hard';
+export type Difficulty = 'noob' | 'easy' | 'medium' | 'hard' | 'master';
+/** Easiest to hardest (the order the CPU level list shows). */
+export const DIFFICULTIES: Difficulty[] = ['noob', 'easy', 'medium', 'hard', 'master'];
 
 export interface CpuLevel {
   /** Spread (seconds) of its swing timing around the ideal moment. */
@@ -36,12 +38,14 @@ export interface CpuLevel {
 }
 
 export const CPU_LEVELS: Record<Difficulty, CpuLevel> = {
+  noob: { saveMiss: 0.1, timingSigma: 0.14, saveSigma: 0.17, whiff: 0.15, aimJitter: 0.3, cupRate: 0.25, spinRate: 0, counterRate: 0, styleMix: 0.05, serveDelay: 1.2 },
   easy: { saveMiss: 0.04, timingSigma: 0.09, saveSigma: 0.11, whiff: 0.07, aimJitter: 0.2, cupRate: 0.4, spinRate: 0.05, counterRate: 0.15, styleMix: 0.15, serveDelay: 0.9 },
   medium: { saveMiss: 0.04, timingSigma: 0.05, saveSigma: 0.065, whiff: 0.025, aimJitter: 0.1, cupRate: 0.7, spinRate: 0.2, counterRate: 0.45, styleMix: 0.3, serveDelay: 0.6 },
   hard: { saveMiss: 0.04, timingSigma: 0.025, saveSigma: 0.035, whiff: 0.006, aimJitter: 0.04, cupRate: 0.9, spinRate: 0.35, counterRate: 0.75, styleMix: 0.4, serveDelay: 0.4 },
+  master: { saveMiss: 0.02, timingSigma: 0.012, saveSigma: 0.018, whiff: 0.002, aimJitter: 0.02, cupRate: 0.97, spinRate: 0.5, counterRate: 0.92, styleMix: 0.5, serveDelay: 0.3 },
 };
 
-export const DIFFICULTY_LABELS: Record<Difficulty, string> = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
+export const DIFFICULTY_LABELS: Record<Difficulty, string> = { noob: 'Noob', easy: 'Easy', medium: 'Medium', hard: 'Hard', master: 'Master' };
 
 export class CpuController {
   private level: CpuLevel;

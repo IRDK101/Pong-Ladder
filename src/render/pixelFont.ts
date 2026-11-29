@@ -66,6 +66,18 @@ const G: Record<string, string[]> = {
   '×': ['.....', '#...#', '.#.#.', '..#..', '.#.#.', '#...#', '.....'],
   '–': ['....', '....', '....', '####', '....', '....', '....'],
   '—': ['.....', '.....', '.....', '#####', '.....', '.....', '.....'],
+  '▼': ['.......', '#######', '.#####.', '..###..', '...#...', '.......', '.......'],
+  '▲': ['.......', '...#...', '..###..', '.#####.', '#######', '.......', '.......'],
+  '→': ['.......', '...#...', '....#..', '#######', '....#..', '...#...', '.......'],
+  '←': ['.......', '...#...', '..#....', '#######', '..#....', '...#...', '.......'],
+  '↑': ['..#..', '.###.', '#.#.#', '..#..', '..#..', '..#..', '..#..'],
+  '↓': ['..#..', '..#..', '..#..', '..#..', '#.#.#', '.###.', '..#..'],
+  '…': ['.....', '.....', '.....', '.....', '.....', '.....', '#.#.#'],
+  '=': ['.....', '.....', '#####', '.....', '#####', '.....', '.....'],
+  '<': ['...#', '..#.', '.#..', '#...', '.#..', '..#.', '...#'],
+  '>': ['#...', '.#..', '..#.', '...#', '..#.', '.#..', '#...'],
+  '@': ['.###.', '#...#', '#.###', '#.#.#', '#.###', '#....', '.###.'],
+  '*': ['.....', '#.#.#', '.###.', '#####', '.###.', '#.#.#', '.....'],
 };
 // A few letters people type with accents read fine without them.
 const FOLD: Record<string, string> = { É: 'E', È: 'E', Ê: 'E', Á: 'A', À: 'A', Ä: 'A', Ö: 'O', Ó: 'O', Ü: 'U', Ú: 'U', Í: 'I', Ñ: 'N', Ç: 'C', Ζ: 'Z' };
@@ -97,6 +109,8 @@ export const INK = {
   coral: { top: '#ffd9c9', bottom: '#ff8a6b', outline: '#1a1006', shadow: 'rgba(0,0,0,0.6)' },
   cream: { top: '#fffaf0', bottom: '#f3dcae', outline: '#1a1006', shadow: 'rgba(0,0,0,0.6)' },
   dark: { top: '#2a1c08', bottom: '#4a3210', outline: null, shadow: 'rgba(255,255,255,0.25)' },
+  /** Quieter cream for labels and hints. */
+  dim: { top: '#e4d8c0', bottom: '#b3a58d', outline: '#1a1006', shadow: 'rgba(0,0,0,0.5)' },
 } satisfies Record<string, PixelInk>;
 
 const cache = new Map<string, HTMLCanvasElement>();
@@ -152,4 +166,35 @@ export function drawPixelType(ctx: CanvasRenderingContext2D, text: string, x: nu
   ctx.drawImage(img, Math.round(left - scale), Math.round(y - 4.5 * scale), w, img.height * scale);
   ctx.imageSmoothingEnabled = smooth;
   return w;
+}
+
+/** Width (canvas px) `text` takes in pixel lettering at `scale`. */
+export function pixelTypeWidth(text: string, scale: number): number {
+  const glyphs = [...text].map((ch) => glyphOf(ch) ?? G[' ']);
+  return (glyphs.reduce((s, g) => s + g[0].length + 1, 0) - 1) * scale;
+}
+
+/**
+ * Pixel lettering with two safety nets: text longer than `maxW` is cut short
+ * with "…", and text with a character the font lacks falls back to `font`
+ * (regular canvas text in `color`). Returns the drawn width.
+ */
+export function pxText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, scale: number, ink: PixelInk, align: 'left' | 'right' | 'center' = 'left', maxW = Infinity, font = 'bold 13px monospace', color = ink.bottom): number {
+  if (!canPixelType(text)) {
+    ctx.save();
+    ctx.font = font;
+    ctx.fillStyle = color;
+    ctx.textAlign = align;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x, y, maxW === Infinity ? undefined : maxW);
+    const w = Math.min(maxW, ctx.measureText(text).width);
+    ctx.restore();
+    return w;
+  }
+  let t = text;
+  if (pixelTypeWidth(t, scale) > maxW) {
+    while (t.length > 1 && pixelTypeWidth(`${t}…`, scale) > maxW) t = t.slice(0, -1).trimEnd();
+    t = `${t}…`;
+  }
+  return drawPixelType(ctx, t.toUpperCase(), x, y, scale, ink, align);
 }

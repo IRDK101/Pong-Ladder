@@ -61,7 +61,7 @@ describe('sinking is feasible for every cup, back row included', () => {
     const near = g.aimTarget('A', g.aimToward('A', { x: trunk.x + 0.02, y: trunk.y - 0.01 }, hit), hit);
     expect(near.cup?.id).toBe('trunk');
     expect(near.x).toBeCloseTo(trunk.x + 0.02);
-    const beside = g.aimTarget('A', g.aimToward('A', { x: trunk.x + 0.08, y: trunk.y }, hit), hit);
+    const beside = g.aimTarget('A', g.aimToward('A', { x: trunk.x, y: trunk.y + 0.09 }, hit), hit);
     expect(beside.cup).toBeNull();
     // The back cups are within the crosshair's reach.
     expect(Math.abs(g.aimToward('A', trunk, hit).x)).toBeLessThan(1);
@@ -69,14 +69,20 @@ describe('sinking is feasible for every cup, back row included', () => {
 });
 
 describe('shots can miss the table', () => {
-  it('the crosshair reaches past the far end and the sides', () => {
+  it('the crosshair stops at the table edges (and at the serve quarter when serving)', () => {
     const g = new Game(makeConfig(), () => 0.1);
     const far = g.aimTarget('A', { x: 1, y: 0 }, hit);
     const side = g.aimTarget('A', { x: 0, y: 1 }, hit);
-    expect(far.x).toBeGreaterThan(cfg.table.length);
-    expect(side.y).toBeGreaterThan(cfg.table.width);
+    const back = g.aimTarget('A', { x: -1, y: 0 }, hit);
+    expect(far.x).toBeLessThan(cfg.table.length);
+    expect(far.x).toBeGreaterThan(cfg.table.length - 0.05);
+    expect(side.y).toBeLessThan(cfg.table.width);
+    expect(side.y).toBeGreaterThan(cfg.table.width - 0.05);
+    expect(back.x).toBeGreaterThanOrEqual(cfg.table.length / 2);
     const s = g.aimTarget('A', { x: 1, y: 1 }, getStyle('standardServe'));
-    expect(s.y).toBeGreaterThan(cfg.table.width - 0.1);
+    const q = g.aimArea('A', true);
+    expect(s.y).toBeLessThanOrEqual(q.y1 + 1e-9);
+    expect(s.x).toBeLessThanOrEqual(q.x1 + 1e-9);
   });
 
   it('a shot aimed past the end goes out', () => {

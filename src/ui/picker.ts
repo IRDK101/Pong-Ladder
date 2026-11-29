@@ -53,7 +53,7 @@ export function loadSelection(raw: string | null): Selection {
 }
 
 /** Arrow keys move focus around a grid of buttons. */
-function gridKeys(grid: HTMLElement): void {
+export function gridKeys(grid: HTMLElement): void {
   grid.addEventListener('keydown', (e) => {
     const keys: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     const d = keys[e.key];
@@ -76,68 +76,148 @@ export interface CupLookOps {
   set: (l: CupLook) => void;
 }
 
+/** The table's spot in the basement: its choices, which is picked, and picking one. */
+export interface SpotOps {
+  labels: () => string[];
+  index: () => number;
+  set: (k: number) => void;
+}
+
+type TableTab = 'table' | 'cups' | 'drink' | 'spot';
+const TABLE_TABS: [TableTab, string][] = [
+  ['table', 'Table'],
+  ['cups', 'Cups'],
+  ['drink', 'Drink'],
+  ['spot', 'Spot'],
+];
+
+/**
+ * Table and cups: one screen to set up the table. A preview of the table and
+ * a cup on the left, and beside it tabs for the table design, the cups, the
+ * drink and where in the basement the table stands. Every choice is a click;
+ * nothing scrolls, and Done goes back.
+ */
 export class TablePicker {
+  private tab: TableTab = 'table';
+
   constructor(
     private overlay: Overlay,
     private account: Account,
     private choose: (d: TableDesign) => void,
     private back: () => void,
     private cups: CupLookOps | null = null,
+    private spot: SpotOps | null = null,
   ) {}
 
-  /** The Cups and Drink rows: each card shows a cup in that look. */
-  private cupRows(current: TableDesign): HTMLElement[] {
-    const ops = this.cups;
-    if (!ops) return [];
-    const look = ops.get();
-    const card = (l: CupLook, name: string, on: boolean) => {
-      const icon = cupIcon(ops.theme, ops.cfg, l);
-      const img = h('canvas', { class: 'cup-icon', width: icon.width, height: icon.height });
-      img.getContext('2d')!.drawImage(icon, 0, 0);
-      return h(
-        'button',
-        { class: `pickcard${on ? ' on' : ''}`, onclick: () => (ops.set(l), this.show(current, true)) },
-        img,
-        h('span', { class: 'pickname' }, name),
+  private current: TableDesign = DESIGN_ORDER[0];
+
+  private cupCard(l: CupLook, name: string, on: boolean): HTMLElement {
+    const ops = this.cups!;
+    const icon = cupIcon(ops.theme, ops.cfg, l);
+    const img = h('canvas', { class: 'cup-icon', width: icon.width, height: icon.height });
+    img.getContext('2d')!.drawImage(icon, 0, 0);
+    return h('button', { class: `pickcard${on ? ' on' : ''}`, onclick: () => (ops.set(l), this.show(this.current, true)) }, img, h('span', { class: 'pickname' }, name));
+  }
+
+  private body(): HTMLElement {
+    const a = this.account;
+    if (this.tab === 'table') {
+      const grid = h(
+        'div',
+        { class: 'pickgrid tables compact' },
+        ...DESIGN_ORDER.map((d) => {
+          const open = a.tableUnlocked(d);
+          return h(
+            'button',
+            {
+              class: `pickcard${d === this.current ? ' on' : ''}${open ? '' : ' locked'}`,
+              disabled: !open,
+              title: open ? DESIGNS[d].blurb : 'Locked: unlock it from a loot box',
+              onclick: () => {
+                this.choose(d);
+                this.show(d, true);
+              },
+            },
+            h('img', { class: 'table-shot', src: tableShot(d), alt: '' }),
+            h('span', { class: 'pickname' }, open ? DESIGNS[d].name : `🔒 ${DESIGNS[d].name}`),
+          );
+        }),
       );
-    };
-    const styles = h('div', { class: 'pickgrid cups' }, ...CUP_STYLES.map((st) => card({ ...look, style: st.id }, st.name, st.id === look.style)));
-    const drinks = h('div', { class: 'pickgrid cups' }, ...DRINKS.map((d) => card({ ...look, drink: d.id }, d.name, d.id === look.drink)));
-    gridKeys(styles);
-    gridKeys(drinks);
-    return [h('h2', {}, 'Cups'), styles, h('h2', {}, 'Drink'), drinks];
+      gridKeys(grid);
+      return grid;
+    }
+    if (this.tab === 'spot' && this.spot) {
+      const sp = this.spot;
+      const grid = h(
+        'div',
+        { class: 'pickgrid spots' },
+        ...sp.labels().map((label, k) => h('button', { class: `pickcard spot-card${k === sp.index() ? ' on' : ''}`, onclick: () => (sp.set(k), this.show(this.current, true)) }, h('span', { class: 'pickname' }, label))),
+      );
+      gridKeys(grid);
+      return grid;
+    }
+    const look = this.cups!.get();
+    const grid =
+      this.tab === 'cups'
+        ? h('div', { class: 'pickgrid cups' }, ...CUP_STYLES.map((st) => this.cupCard({ ...look, style: st.id }, st.name, st.id === look.style)))
+        : h('div', { class: 'pickgrid cups' }, ...DRINKS.map((d) => this.cupCard({ ...look, drink: d.id }, d.name, d.id === look.drink)));
+    gridKeys(grid);
+    return grid;
   }
 
   show(current: TableDesign, keepScroll = false): void {
+    this.current = current;
     const a = this.account;
     const have = DESIGN_ORDER.filter((d) => a.tableUnlocked(d)).length;
-    const grid = h(
+    const tabs = TABLE_TABS.filter(([t]) => (t === 'spot' ? !!this.spot : t === 'table' || !!this.cups));
+    if (!tabs.some(([t]) => t === this.tab)) this.tab = 'table';
+    // The preview: the picked table, the cup look, and the spot.
+    const look = this.cups?.get();
+    const icon = this.cups && look ? cupIcon(this.cups.theme, this.cups.cfg, look) : null;
+    const cupImg = icon ? h('canvas', { class: 'cup-icon big', width: icon.width, height: icon.height }) : null;
+    if (cupImg && icon) cupImg.getContext('2d')!.drawImage(icon, 0, 0);
+    const line = (k: string, v: string) => h('div', { class: 'row spread' }, h('span', { class: 'dim' }, k), h('b', {}, v));
+    const preview = h(
       'div',
-      { class: 'pickgrid tables' },
-      ...DESIGN_ORDER.map((d) => {
-        const open = a.tableUnlocked(d);
-        const b = h(
-          'button',
-          { class: `pickcard${d === current ? ' on' : ''}${open ? '' : ' locked'}`, disabled: !open, title: open ? DESIGNS[d].blurb : 'Locked: unlock it from a loot box', onclick: () => this.choose(d) },
-          h('img', { class: 'table-shot', src: tableShot(d), alt: '' }),
-          h('span', { class: 'pickname' }, open ? DESIGNS[d].name : `🔒 ${DESIGNS[d].name}`),
-        );
-        return b;
-      }),
+      { class: 'box table-preview' },
+      h('img', { class: 'table-shot', src: tableShot(current), alt: '' }),
+      cupImg ? h('div', { class: 'cup-stage' }, cupImg) : null,
+      line('Table', DESIGNS[current].name),
+      look ? line('Cups', CUP_STYLES.find((x) => x.id === look.style)?.name ?? '') : null,
+      look ? line('Drink', DRINKS.find((x) => x.id === look.drink)?.name ?? '') : null,
+      this.spot ? line('Spot', this.spot.labels()[this.spot.index()]) : null,
     );
-    gridKeys(grid);
+    const tabRow = h(
+      'div',
+      { class: 'chips big-tabs', role: 'tablist' },
+      ...tabs.map(([t, name]) =>
+        h(
+          'button',
+          {
+            class: t === this.tab ? 'on' : '',
+            role: 'tab',
+            'aria-selected': String(t === this.tab),
+            onclick: () => {
+              this.tab = t;
+              this.show(this.current, true);
+              (this.overlay.root.querySelector('.big-tabs button.on') as HTMLButtonElement | null)?.focus();
+            },
+          },
+          name,
+        ),
+      ),
+    );
+    const note = this.tab === 'table' ? h('span', { class: 'dim' }, `${have} of ${DESIGN_ORDER.length} unlocked`) : null;
     this.overlay.show(
       h(
         'div',
-        { class: 'panel' },
-        h('div', { class: 'row spread' }, h('h1', {}, 'Table and cups'), h('button', { onclick: () => this.back() }, 'Done')),
-        h('div', { class: 'row spread' }, h('h2', {}, 'Table'), h('span', { class: 'dim' }, `${have} of ${DESIGN_ORDER.length} unlocked`)),
-        grid,
-        ...this.cupRows(current),
+        { class: 'panel table-setup' },
+        h('div', { class: 'row spread' }, h('h1', {}, 'Table and cups'), h('button', { class: 'primary', onclick: () => this.back() }, 'Done')),
+        h('div', { class: 'table-cols' }, preview, h('div', { class: 'designer-main' }, h('div', { class: 'row spread' }, tabRow, note), this.body())),
       ),
       keepScroll,
     );
-    if (!keepScroll) (grid.querySelector('button.on') as HTMLButtonElement | null)?.focus();
+    if (!keepScroll) (this.overlay.root.querySelector('.table-cols button.pickcard.on') as HTMLButtonElement | null)?.focus();
   }
 }
 

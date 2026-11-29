@@ -101,7 +101,7 @@ export function quickRoster(pools: Character[] | Record<TeamId, Character[]>, te
 export function cpuPick(available: Character[], difficulty: GameConfig['players']['cpu'], rng: () => number): string {
   const total = (c: Character) => Object.values(c.stats).reduce((a, b) => a + b, 0);
   const ranked = [...available].sort((a, b) => total(b) - total(a));
-  const pool = difficulty === 'hard' ? ranked.slice(0, 1) : difficulty === 'medium' ? ranked.slice(0, Math.max(1, Math.ceil(ranked.length / 2))) : ranked;
+  const pool = difficulty === 'hard' || difficulty === 'master' ? ranked.slice(0, 1) : difficulty === 'medium' ? ranked.slice(0, Math.max(1, Math.ceil(ranked.length / 2))) : ranked;
   return pool[Math.floor(rng() * pool.length)].id;
 }
 

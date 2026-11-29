@@ -174,9 +174,34 @@ describe('game loop (physics + rules + input)', () => {
     hold({});
     expect(g.aim[srv]).toEqual(at);
     for (let i = 0; i < 30; i++) hold({ right: true, up: true });
-    expect(Math.abs(g.aim[srv].x)).toBe(1);
-    expect(Math.abs(g.aim[srv].y)).toBe(1);
+    // It stops at the edge of the serve quarter, as if against a wall.
+    const lim = g.aimLimits(srv, g.currentStyle(srv)!);
+    expect([lim.x0, lim.x1]).toContain(g.aim[srv].x);
+    expect([lim.y0, lim.y1]).toContain(g.aim[srv].y);
+    const t = g.aimTarget(srv, g.aim[srv], g.currentStyle(srv)!);
+    const area = g.aimArea(srv, true);
+    expect(t.x).toBeGreaterThanOrEqual(area.x0 - 1e-9);
+    expect(t.x).toBeLessThanOrEqual(area.x1 + 1e-9);
+    expect(t.y).toBeGreaterThanOrEqual(area.y0 - 1e-9);
+    expect(t.y).toBeLessThanOrEqual(area.y1 + 1e-9);
     expect(g.aim[rcv]).toEqual({ x: 0, y: 0 });
+  });
+
+  it('touch aiming moves the crosshair by the drag (not the held keys) and still stops at the edges', () => {
+    const g = new Game(cfgWith(), mulberry32(10));
+    const srv = g.engine.peek().server.team;
+    const before = { ...g.aim[srv] };
+    const drag = (x: number, y: number) => g.update(0.016, { A: { ...idleInput(), aimDelta: { x, y } }, B: { ...idleInput(), aimDelta: { x, y } } });
+    drag(0.1, 0);
+    const moved = Math.abs(g.aim[srv].x - before.x) + Math.abs(g.aim[srv].y - before.y);
+    expect(moved).toBeCloseTo(0.1, 5);
+    for (let i = 0; i < 40; i++) drag(0.2, -0.2);
+    const t = g.aimTarget(srv, g.aim[srv], g.currentStyle(srv)!);
+    const area = g.aimArea(srv, true);
+    expect(t.x).toBeGreaterThanOrEqual(area.x0 - 1e-9);
+    expect(t.x).toBeLessThanOrEqual(area.x1 + 1e-9);
+    expect(t.y).toBeGreaterThanOrEqual(area.y0 - 1e-9);
+    expect(t.y).toBeLessThanOrEqual(area.y1 + 1e-9);
   });
 
   it('the timing cue appears once the ball is hittable and reads zero at the apex', () => {
@@ -230,6 +255,8 @@ describe('game loop (physics + rules + input)', () => {
     // Serve off the side of the table three times.
     const far: Partial<TeamInput> = { up: true };
     g.cfg.hitting.serveAimLateral = 5;
+    // The crosshair normally can't leave the serve quarter: lift the walls to force table misses.
+    g.aimArea = () => ({ x0: -5, x1: 8, y0: -5, y1: 5 });
     g.aim[team] = { x: 0, y: -1 };
     play(g, { A: team === 'A' ? timedBot(0, far) : idleBot, B: team === 'B' ? timedBot(0, far) : idleBot }, 20, () => g.engine.peek().phase === 'penalty');
     expect(g.engine.peek().phase).toBe('penalty');

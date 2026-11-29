@@ -1,20 +1,23 @@
 // App shell: menu → (draft) → match (one or more games) → win screen. Owns the DOM.
 
-import { allCpu, anyCpu, controllerOf, makeConfig, type Controller, type GameConfig, type TableDesign } from './config';
+import { allCpu, anyCpu, controllerOf, makeConfig, teamSpots, type Controller, type GameConfig, type TableDesign } from './config';
 import { tableArt } from './render/basement3d';
 import { gameStats, sumStats, type GameStats } from './game/stats';
 import { composeBase, composeSprite, PART_OPTIONS, randomParts } from './core/sprite';
 import { theme } from './theme';
 import type { TeamId } from './core/types';
 import { Game, idleInput, POSITIONS, type Roster, type TeamInput } from './game/game';
-import { CpuController } from './game/ai';
+import { CpuController, type Difficulty } from './game/ai';
 import { coopInput, leadSide } from './game/controllers';
 import { cameraFrame, teamCamera } from './render/camera';
 import { pickCup3D, renderGame3D } from './render/renderer3d';
 import { isTyping, Keyboard } from './input/keyboard';
+import { TouchControls } from './input/touch';
 import { makeView } from './render/renderer';
-import { renderHud } from './render/hud';
-import { HELP, speedStepOf, Menu, drawEndScreen, drawHelp, drawMenu, menuLayout, rowRect, type MenuAction, type MenuExtras } from './ui/menu';
+import { renderHud, setTouchHud } from './render/hud';
+import { setCameraZoom } from './render/camera';
+import { RulesScreen } from './ui/rules';
+import { HELP, speedStepOf, Menu, drawEndScreen, drawHelp, drawMenu, menuLayout, rowRect, type MenuAction, type MenuExtras, type MenuKind } from './ui/menu';
 import { playerLevel } from './progress/unlocks';
 import { characterSprite } from './core/sprite';
 import { AppStore, memoryStore, newMatchRecord, type KeyValueStore, type MatchRecord } from './data/storage';
@@ -29,7 +32,7 @@ import { MatchLink, type MatchSettings } from './net/online';
 import { matchXp } from './progress/unlocks';
 import { participantFrom } from './ui/prematch';
 import { ProfileEditor } from './ui/profileEdit';
-import { cleanCupLook, cupLook, setCupLook } from './render/cups';
+import { cleanCupLook, CUP_STYLES, cupLook, DRINKS, setCupLook } from './render/cups';
 import { GameSounds, setVolume, sfx, unlockAudio, VOLUMES } from './audio';
 import { AIM_PACE, cleanPrefs, DEFAULT_PREFS, PREFS_KEY, SettingsScreen, toggleFullscreen, type Prefs } from './ui/settings';
 import { CharacterPicker, loadSelection, mySlots, otherPinnedFor, otherSlots, pinnedFor, playersLabel, SELECTION_KEY, TablePicker } from './ui/picker';
@@ -57,6 +60,31 @@ resize();
 window.addEventListener('resize', resize);
 
 const keyboard = new Keyboard(baseCfg);
+// Phones and tablets: a drag pad and HIT button stand in for Player 1's keys.
+const touch = new TouchControls();
+touch.onPause = () => {
+  if (screen === 'playing' && !paused) showPause();
+  // On the end screens the button reads MENU: the same as Escape.
+  else if (screen === 'gameEnd' || screen === 'matchEnd') window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }));
+};
+setTouchHud(touch.enabled);
+if (touch.enabled) setCameraZoom(1.18);
+
+/** The team Player 1's keys (and the touch controls) play for in this game. */
+function p1Team(g: Game): TeamId {
+  if (online) return online.role === 'host' ? 'A' : 'B';
+  if (g.cfg.players.mode === 'custom') return (['A', 'B'] as TeamId[]).find((t) => teamSpots(g.cfg).some((sd) => controllerOf(g.cfg, t, sd) === 'p1')) ?? 'A';
+  return 'A';
+}
+
+/** Player 1's keys this frame, with the touch controls folded in. */
+function p1Keys(): TeamInput {
+  const k = keyboard.team('A');
+  if (!touch.visible) return k;
+  const g = game;
+  const t = touch.input(!!g && g.aimLocked(p1Team(g)));
+  return { ...mergeInputs(k, t), aimDelta: t.aimDelta ?? k.aimDelta, style: t.hit ? t.style : k.style };
+}
 
 /** localStorage when the browser allows it; otherwise data lasts only for this visit. */
 function browserStore(): KeyValueStore {
@@ -242,7 +270,7 @@ if (location.hash === '#debug') {
     openEditor: () => openPanel(() => profileEditor.open()),
     menu,
     layout: () => menuLayout(view),
-    rowRect: (id: Parameters<typeof rowRect>[0]) => rowRect(id, menuLayout(view).portrait),
+    rowRect: (id: Parameters<typeof rowRect>[0]) => rowRect(id, menuLayout(view).kind),
     menuOnline: () => menu.onlineInfo(),
     onlineRole: () => online?.role ?? null,
     onlineLink: () => online?.link ?? null,
@@ -252,7 +280,7 @@ if (location.hash === '#debug') {
     parts: PART_OPTIONS,
     run: (a: MenuAction) => runMenuAction(a),
     setInputs: (fn: typeof debugInputs) => (debugInputs = fn),
-    cpu: (team: TeamId, level: 'easy' | 'medium' | 'hard') => new CpuController(team, level, Math.random),
+    cpu: (team: TeamId, level: Difficulty) => new CpuController(team, level, Math.random),
   };
 }
 
@@ -360,8 +388,9 @@ function rematchLine(): string {
   return st === 'offered' ? `${online.otherName} wants a rematch!` : st === 'asked' ? `Rematch asked: waiting for ${online.otherName}…` : st === 'gone' ? `${online.otherName} left.` : '';
 }
 function rematchPrompt(): string {
-  if (!online || online.left || onlineScreen.rematchState(online.otherPeer) === 'gone') return 'Space / Enter: menu';
-  return onlineScreen.rematchState(online.otherPeer) === 'offered' ? 'Space / Enter: play again · Esc: menu' : 'Space / Enter: rematch · Esc: menu';
+  const t = (text: string) => (touch.visible ? text.replace('Space / Enter', 'HIT').replace('Esc', 'MENU') : text);
+  if (!online || online.left || onlineScreen.rematchState(online.otherPeer) === 'gone') return t('Space / Enter: menu');
+  return t(onlineScreen.rematchState(online.otherPeer) === 'offered' ? 'Space / Enter: play again · Esc: menu' : 'Space / Enter: rematch · Esc: menu');
 }
 function rematchPressed(): void {
   const o = online!;
@@ -375,7 +404,7 @@ function rematchPressed(): void {
 /** One frame of an online match on the guest's device. */
 function guestFrame(g: Game, dt: number): void {
   const o = online!;
-  const inp = mergeInputs(keyboard.team('A'), keyboard.team('B'));
+  const inp = mergeInputs(p1Keys(), keyboard.team('B'));
   const net = o.link.net;
   if (net && net !== o.lastNet) {
     o.lastNet = net;
@@ -448,11 +477,11 @@ function recordGame(): void {
 function liveInputs(g: Game): Record<TeamId, TeamInput> {
   if (g.cfg.players.mode === 'coop') {
     // 1v1 against the CPU: one human, who can use either set of keys.
-    const a = g.solo ? mergeInputs(keyboard.team('A'), keyboard.team('B')) : coopInput(g, 'A', keyboard.team('A'), keyboard.team('B'));
+    const a = g.solo ? mergeInputs(p1Keys(), keyboard.team('B')) : coopInput(g, 'A', p1Keys(), keyboard.team('B'));
     return { A: a, B: cpus.B ? cpus.B.input(g) : idleInput() };
   }
   if (g.cfg.players.mode === 'custom') return { A: customInput(g, 'A'), B: customInput(g, 'B') };
-  return { A: keyboard.team('A'), B: keyboard.team('B') };
+  return { A: p1Keys(), B: keyboard.team('B') };
 }
 
 /**
@@ -463,7 +492,7 @@ function liveInputs(g: Game): Record<TeamId, TeamInput> {
 function customInput(g: Game, team: TeamId): TeamInput {
   const cfg = g.cfg;
   const ai = cpus[team]?.input(g) ?? idleInput();
-  const keysOf = (who: Controller) => (who === 'p1' ? keyboard.team('A') : who === 'p2' ? keyboard.team('B') : null);
+  const keysOf = (who: Controller) => (who === 'p1' ? p1Keys() : who === 'p2' ? keyboard.team('B') : null);
   if (g.solo) return keysOf(controllerOf(cfg, team, 'left')) ?? ai;
   const lead = leadSide(g, team);
   const slot = (side: 'left' | 'right') => keysOf(controllerOf(cfg, team, side)) ?? (side === lead ? ai : idleInput());
@@ -489,6 +518,7 @@ function mergeInputs(a: TeamInput, b: TeamInput): TeamInput {
     style: a.style || b.style,
     fine: a.fine || b.fine,
     nav: a.nav || b.nav,
+    aimDelta: a.aimDelta ?? b.aimDelta,
   };
 }
 
@@ -499,6 +529,7 @@ function layoutFor(cfg: GameConfig): 'behindA' | 'split' {
 }
 
 function anyPressed(codes: (keyof GameConfig['controls']['A'])[]): boolean {
+  if (codes.includes('hit') && touch.hitPressed()) return true;
   return (['A', 'B'] as TeamId[]).some((t) => codes.some((k) => keyboard.wasPressed(baseCfg.controls[t][k])));
 }
 
@@ -587,6 +618,7 @@ function menuExtras(): MenuExtras {
       return sp;
     }),
     tableArt: tableArt(theme, cfg.design),
+    cupLine: `${CUP_STYLES.find((x) => x.id === cupLook().style)?.name ?? ''} · ${DRINKS.find((x) => x.id === cupLook().drink)?.name ?? ''}`,
     otherTeam: (() => {
       const other = otherPinnedFor(cfg, selection, cfg.players.mode === 'coop' ? account.everyone() : account.usable(), pins);
       return otherSlots(cfg).map((k) => {
@@ -639,7 +671,8 @@ function applyPrefs(): void {
   if (game) game.cfg.hitting.aimSpeed = baseCfg.hitting.aimSpeed;
 }
 applyPrefs();
-const settingsScreen = new SettingsScreen(overlay, prefs, applyPrefs, () => (paused && screen === 'playing' ? showPause() : toMenu()));
+const settingsScreen = new SettingsScreen(overlay, prefs, applyPrefs, () => (paused && screen === 'playing' ? showPause() : toMenu()), () => (paused && screen === 'playing' ? null : () => runMenuAction('backup')));
+const rulesScreen = new RulesScreen(overlay, menu, () => toMenu());
 const sounds = new GameSounds();
 // Sound needs a first key press or click; M mutes, F switches full screen.
 let unmuteTo = prefs.volume || DEFAULT_PREFS.volume;
@@ -671,7 +704,6 @@ const tablePicker = new TablePicker(
     menu.setDesign(d);
     selection.design = d;
     saveSelection();
-    toMenu();
   },
   () => toMenu(),
   {
@@ -683,6 +715,7 @@ const tablePicker = new TablePicker(
       kv.setItem(CUP_LOOK_KEY, JSON.stringify(cupLook()));
     },
   },
+  { labels: () => menu.optionLabels('spot'), index: () => menu.optionIndex('spot'), set: (k) => menu.setOption('spot', k) },
 );
 const characterPicker = new CharacterPicker(overlay, () => menu.config(baseCfg), account, selection, saveSelection, () => toMenu());
 
@@ -718,7 +751,9 @@ function runMenuAction(action: MenuAction): void {
     case 'settings':
       return openPanel(() => settingsScreen.show());
     case 'backup':
-      return openPanel(() => showBackup(overlay, store, () => toMenu()));
+      return openPanel(() => showBackup(overlay, store, () => openPanel(() => settingsScreen.show())));
+    case 'rules':
+      return openPanel(() => rulesScreen.show());
     case 'help':
       return openPanel(() => showHelp());
   }
@@ -743,6 +778,15 @@ function drawBackdrop(dt: number): void {
 }
 
 function frame(dt: number): void {
+  // Touch controls: during a match (not while paused), and just HIT and MENU on the end screens.
+  const inMatch = screen === 'playing' || screen === 'gameEnd' || screen === 'matchEnd';
+  if (touch.enabled && !touch.visible && inMatch) setTouchHud(true), setCameraZoom(1.18);
+  touch.show(inMatch && !(screen === 'playing' && paused), screen !== 'playing');
+  if (touch.visible && game && screen === 'playing') {
+    const p = game.activePlayer(p1Team(game)) ?? { team: p1Team(game), side: 'left' as const };
+    const list = game.participant(p).hitStyles;
+    touch.setStyleNames(list.length > 1 ? game.styleFor(p, 'hit', 1).name : '', list.length > 2 ? game.styleFor(p, 'hit', 2).name : '');
+  }
   if (screen === 'panel') {
     drawBackdrop(dt);
     return;
@@ -818,7 +862,7 @@ function frame(dt: number): void {
   }
   if (screen === 'playing') {
     if (online?.role === 'host') {
-      const local = mergeInputs(keyboard.team('A'), keyboard.team('B'));
+      const local = mergeInputs(p1Keys(), keyboard.team('B'));
       const remote = online.link.hostInput(idleInput());
       if (online.link.input) g.aim.B = { ...online.link.input.aim };
       g.rewindable = true;
@@ -864,7 +908,7 @@ function frame(dt: number): void {
       team: st.winner!,
       subtitle: online ? (won ? `You beat ${online.otherName}` : `${online.otherName} wins`) : won ? g.teamLine(st.winner!) : `${g.teamLine(st.winner!)} win${g.solo ? 's' : ''}`,
       lines,
-      prompt: ready ? (online ? rematchPrompt() : 'Press Space / Enter') : '',
+      prompt: ready ? (online ? rematchPrompt() : touch.visible ? 'Tap HIT' : 'Press Space / Enter') : '',
       stats: lastStats,
       names: online ? { A: 'You', B: online.otherName } : { A: g.teamLine('A'), B: g.teamLine('B') },
       t: (performance.now() - gameOverAt) / 1000,
@@ -892,8 +936,8 @@ function frame(dt: number): void {
       mood: won ? 'win' : 'lose',
       team: g.match.winner!,
       subtitle: `${g.teamLine(g.match.winner!)} · games ${g.match.wins.A} – ${g.match.wins.B}`,
-      lines: [xpNote || 'Match log saved', 'R: rematch with the same players'],
-      prompt: 'Press Space / Enter for the menu',
+      lines: [xpNote || 'Match log saved', touch.visible ? 'Your stats are saved' : 'R: rematch with the same players'],
+      prompt: touch.visible ? 'Tap HIT for the menu' : 'Press Space / Enter for the menu',
       stats: record ? sumStats(record.games.map((x) => gameStats(g.cfg, x.log))) : lastStats,
       names: { A: g.teamLine('A'), B: g.teamLine('B') },
       t: (performance.now() - matchEndAt) / 1000,
@@ -978,10 +1022,11 @@ window.addEventListener('keydown', (e) => {
     toMenu();
   }
   else if (screen === 'panel' || screen === 'help') toMenu();
+  else if (screen === 'menu' && menu.dropdown) menu.closeDropdown();
 });
 
 /** The menu row at a point in menu coordinates, or -1. */
-function menuRowAt(mx: number, my: number, portrait: boolean): number {
+function menuRowAt(mx: number, my: number, portrait: MenuKind): number {
   return menu.rows().findIndex((row) => {
     const r = rowRect(row.id, portrait);
     return mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h;
@@ -993,7 +1038,7 @@ function menuPoint(e: PointerEvent | MouseEvent) {
   const sx = ((e.clientX - rect.left) * view.width) / rect.width;
   const sy = ((e.clientY - rect.top) * view.height) / rect.height;
   const L = menuLayout(view);
-  return { mx: (sx - L.ox) / L.s, my: (sy - L.oy) / L.s, portrait: L.portrait };
+  return { mx: (sx - L.ox) / L.s, my: (sy - L.oy) / L.s, portrait: L.kind };
 }
 /** Dragging the Speed bar's thumb. */
 let speedDrag = false;
@@ -1009,6 +1054,13 @@ canvas.addEventListener('pointermove', (e) => {
     menu.setSpeedStep(menu.speedStepAt(p.mx, p.portrait));
     return;
   }
+  if (menu.dropdown) {
+    const k = menu.dropdownAt(p.mx, p.my, p.portrait);
+    if (k >= 0) menu.dropdown.hi = k;
+    menu.hover = null;
+    canvas.style.cursor = k >= 0 ? 'pointer' : '';
+    return;
+  }
   const i = menuRowAt(p.mx, p.my, p.portrait);
   menu.hover = i >= 0 ? menu.rows()[i].id : null;
   canvas.style.cursor = i >= 0 ? 'pointer' : '';
@@ -1018,7 +1070,7 @@ canvas.addEventListener('pointerleave', () => {
   canvas.style.cursor = '';
 });
 canvas.addEventListener('pointerdown', (e) => {
-  if (screen !== 'menu') return;
+  if (screen !== 'menu' || menu.dropdown) return;
   const p = menuPoint(e);
   const i = menuRowAt(p.mx, p.my, p.portrait);
   if (i < 0) return;
@@ -1051,8 +1103,21 @@ canvas.addEventListener('click', (e) => {
     const L = menuLayout(view);
     const mx = (sx - L.ox) / L.s;
     const my = (sy - L.oy) / L.s;
-    const i = menuRowAt(mx, my, L.portrait);
-    if (i >= 0) (sfx.select(), runMenuAction(menu.click(i, mx, L.portrait)));
+    // An open drop-down list takes the click: an entry picks it, anywhere else closes the list.
+    if (menu.dropdown) {
+      const k = menu.dropdownAt(mx, my, L.kind);
+      const own = menu.dropdown.id;
+      if (k >= 0) {
+        sfx.select();
+        menu.chooseDropdown(k);
+        return;
+      }
+      menu.closeDropdown();
+      const j = menuRowAt(mx, my, L.kind);
+      if (j < 0 || menu.rows()[j].id === own) return;
+    }
+    const i = menuRowAt(mx, my, L.kind);
+    if (i >= 0) (sfx.select(), runMenuAction(menu.click(i, mx, L.kind)));
   } else if (screen === 'playing' && game) {
     // Against the CPU, the human can't make the CPU's penalty choice for it.
     const pen = game.engine.peek().penalty;
@@ -1114,6 +1179,7 @@ function loop(now: number): void {
   frame(dt);
   drawToasts();
   keyboard.endFrame();
+  touch.endFrame();
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);

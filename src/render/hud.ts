@@ -2,6 +2,7 @@
 
 import type { Theme } from '../theme';
 import { drawPixelType } from './pixelFont';
+import { pixelFrame } from './frame';
 import { allCpu, controllerOf, teamSpots } from '../config';
 import { diagonalOf } from '../core/table';
 import type { Cup, TeamId } from '../core/types';
@@ -10,33 +11,46 @@ import type { View } from './renderer';
 
 const teamColor = (theme: Theme, t: TeamId) => (t === 'A' ? theme.colors.teamA : theme.colors.teamB);
 
-/** A pixel-style HUD panel: dark fill with a 2px colored border and a darker inner edge (shared with the menus). */
+/** A pixel-style HUD panel (the shared pixel frame): dark fill, ink outline with notched corners and a colored inner edge. */
 export function panel(ctx: CanvasRenderingContext2D, theme: Theme, x: number, y: number, w: number, h: number, border: string, fill: string = theme.colors.hudPanel3d): void {
-  ctx.fillStyle = fill;
-  ctx.fillRect(x, y, w, h);
-  ctx.fillStyle = border;
-  ctx.fillRect(x, y, w, 2);
-  ctx.fillRect(x, y + h - 2, w, 2);
-  ctx.fillRect(x, y, 2, h);
-  ctx.fillRect(x + w - 2, y, 2, h);
-  ctx.fillStyle = 'rgba(0,0,0,0.35)';
-  ctx.fillRect(x + 2, y + h - 4, w - 4, 2);
+  pixelFrame(ctx, x, y, w, h, { edge: border, fill, ink: theme.colors.ink });
 }
 
-export function renderHud(ctx: CanvasRenderingContext2D, theme: Theme, v: View, game: Game): void {
+/** Height of the team panels in the top corners. */
+const TEAM_H = 100;
+
+/** Touch play (phones, tablets): touch hints instead of keys, and the referee's bar up top, clear of the controls. */
+let touchHud = false;
+export function setTouchHud(on: boolean): void {
+  touchHud = on;
+}
+
+export function renderHud(ctx: CanvasRenderingContext2D, theme: Theme, view: View, game: Game): void {
+  // Short screens (a phone on its side) get a smaller HUD so the table stays in view.
+  const k = Math.max(0.58, Math.min(1, view.height / 660));
+  if (k < 1) {
+    ctx.save();
+    ctx.scale(k, k);
+    drawHud(ctx, theme, { ...view, width: view.width / k, height: view.height / k }, game);
+    ctx.restore();
+  } else drawHud(ctx, theme, view, game);
+}
+
+function drawHud(ctx: CanvasRenderingContext2D, theme: Theme, v: View, game: Game): void {
   const st = game.engine.peek();
   const c = theme.colors;
   const W = v.width;
   const M = 12; // margin from the screen edge
 
-  // --- Team panels in the top corners.
-  const cupsW = Math.max(st.cups.A.length, st.cups.B.length) * 18 + 24;
-  // On narrow screens the panels shrink (and the cup dots tighten) so they never overlap.
-  const teamW = Math.min(Math.max(230, cupsW), Math.floor((W - 3 * M) / 2));
-  panel(ctx, theme, M, M, teamW, 76, c.teamA);
-  panel(ctx, theme, W - M - teamW, M, teamW, 76, c.teamB);
-  drawTeamCups(ctx, theme, 'A', st.cups.A, M + 12, 'left', game.cfg.players.mode === 'custom' && allCpu(game.cfg, 'A'), game.teamLine('A'), teamW - 24);
-  drawTeamCups(ctx, theme, 'B', st.cups.B, W - M - 12, 'right', game.cfg.players.mode === 'coop' || (game.cfg.players.mode === 'custom' && allCpu(game.cfg, 'B')), game.teamLine('B'), teamW - 24);
+  // --- Team panels in the top corners: the team, its players, and an overhead diagram of its cups.
+  const teamW = Math.min(270, Math.floor((W - 3 * M) / 2));
+  const pen = st.phase === 'penalty' ? game.penaltyCups()[Math.min(game.penaltyCursor, game.penaltyCups().length - 1)] : undefined;
+  for (const team of ['A', 'B'] as TeamId[]) {
+    const left = team === 'A';
+    const x = left ? M : W - M - teamW;
+    const cpuTeam = (team === 'B' && game.cfg.players.mode === 'coop') || (game.cfg.players.mode === 'custom' && allCpu(game.cfg, team));
+    drawTeamPanel(ctx, theme, game, team, st.cups[team], x, M, teamW, TEAM_H, cpuTeam, pen?.team === team ? pen.id : null);
+  }
 
   // --- Status pill, top center.
   let status: string;
@@ -65,7 +79,7 @@ export function renderHud(ctx: CanvasRenderingContext2D, theme: Theme, v: View, 
   // On narrow screens the pill drops below the team panels instead of squeezing between them.
   const narrow = W - 2 * (teamW + M * 2) < Math.min(want, 300);
   const sw = narrow ? Math.min(W - 2 * M, want) : Math.min(W - 2 * (teamW + M * 2), want);
-  const sy = narrow ? M + 76 + 8 : M;
+  const sy = narrow ? M + TEAM_H + 10 : M;
   const urgent = st.phase === 'penalty' || !!st.rally?.cupAtRisk;
   panel(ctx, theme, W / 2 - sw / 2, sy, sw, 52, urgent ? c.penaltyCursor : c.uiEdge);
   ctx.textAlign = 'center';
@@ -82,15 +96,22 @@ export function renderHud(ctx: CanvasRenderingContext2D, theme: Theme, v: View, 
     st.phase === 'gameOver'
       ? ''
       : st.phase === 'penalty'
-      ? `Team ${st.penalty!.chooser}: aim keys pick a cup, hit key confirms (or click it)`
-      : st.phase === 'awaitServe'
-        ? 'Aim, then hit to toss · hit again as the rings meet · hold a direction for spin'
-        : 'Aim before the ball arrives · hit as the rings meet · hold a direction for spin';
+      ? touchHud
+        ? `Team ${st.penalty!.chooser}: tap a cup to pick it`
+        : `Team ${st.penalty!.chooser}: aim keys pick a cup, hit key confirms (or click it)`
+      : touchHud
+        ? st.phase === 'awaitServe'
+          ? 'Drag the pad to aim · HIT to toss, HIT again as the rings meet'
+          : 'Drag to aim · HIT as the rings meet · keep dragging as you hit for spin'
+        : st.phase === 'awaitServe'
+          ? 'Aim, then hit to toss · hit again as the rings meet · hold a direction for spin'
+          : 'Aim before the ball arrives · hit as the rings meet · hold a direction for spin';
   const newest = game.messages[game.messages.length - 1]?.text ?? '';
   ctx.font = theme.fonts.bar;
-  const mw = Math.min(W - 2 * M, Math.max(ctx.measureText(newest).width, ctx.measureText(hint).width * 0.86) + 48);
+  // With touch controls in the bottom corners, the bar sits under the status pill instead.
+  const mw = Math.min(touchHud ? Math.max(300, W * 0.46) : W - 2 * M, Math.max(ctx.measureText(newest).width, ctx.measureText(hint).width * 0.86) + 48);
   const mh = 46;
-  const my = v.height - M - mh;
+  const my = touchHud ? sy + 52 + 8 : v.height - M - mh;
   panel(ctx, theme, W / 2 - mw / 2, my, mw, mh, c.uiEdge);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -101,7 +122,7 @@ export function renderHud(ctx: CanvasRenderingContext2D, theme: Theme, v: View, 
   ctx.fillStyle = st.phase === 'penalty' ? c.penaltyCursor : c.textDim;
   ctx.fillText(hint, W / 2, my + 33, mw - 16);
   // Keys in the bottom corners, when there is room beside the bar.
-  if (W - mw > 2 * 230) {
+  if (!touchHud && W - mw > 2 * 230) {
     ctx.font = theme.fonts.label;
     const tag = (text: string, x: number, align: CanvasTextAlign, col: string) => {
       const w = ctx.measureText(text).width + 14;
@@ -126,36 +147,110 @@ export function renderHud(ctx: CanvasRenderingContext2D, theme: Theme, v: View, 
   }
 }
 
-function drawTeamCups(ctx: CanvasRenderingContext2D, theme: Theme, team: TeamId, cups: Cup[], x: number, align: 'left' | 'right', cpuTeam = false, names = '', room = 999): void {
+/**
+ * A team's corner panel: its name and cups left in pixel lettering, who's
+ * playing, and the rack seen from above (the way it sits on the table, the
+ * point toward the middle). Each cup reads at a glance whatever cup or drink
+ * is in use: a full cup is a solid disc, a cup down to half is a ring filled
+ * halfway, and a cup that's gone is a faint dotted outline.
+ */
+function drawTeamPanel(ctx: CanvasRenderingContext2D, theme: Theme, game: Game, team: TeamId, cups: Cup[], x: number, y: number, w: number, h: number, cpuTeam: boolean, picked: string | null): void {
   const c = theme.colors;
-  const live = cups.filter((k) => k.state !== 'removed').length;
+  const col = teamColor(theme, team);
+  const left = team === 'A';
+  pixelFrame(ctx, x, y, w, h, { edge: col, fill: c.hudPanel3d, accent: col, ink: c.ink });
+  // The diagram sits on the outer side, the words toward the middle of the screen.
+  const dw = 100;
+  const dx = left ? x + 8 : x + w - 8 - dw;
+  const dy = y + 8;
+  const dh = h - 18;
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.fillRect(dx, dy, dw, dh);
+  drawRack(ctx, theme, game, team, cups, dx, dy, dw, dh, picked);
+  // Words.
+  const tx = left ? dx + dw + 10 : dx - 10;
+  const room = w - dw - 26;
+  const align = left ? 'left' : 'right';
+  const ink = { top: team === 'A' ? '#ffd9d2' : '#dbe8ff', bottom: col, outline: c.ink, shadow: 'rgba(0,0,0,0.6)' };
+  drawPixelType(ctx, cpuTeam ? 'CPU' : `TEAM ${team}`, tx, y + 20, 2, ink, align);
+  const live = cups.filter((k) => k.state !== 'removed');
+  const half = live.filter((k) => k.state === 'half').length;
+  // Cups left, big.
+  const big = drawPixelType(ctx, String(live.length), tx, y + 47, 3, { top: '#fffaf0', bottom: '#f3dcae', outline: c.ink, shadow: 'rgba(0,0,0,0.6)' }, align);
+  ctx.font = theme.fonts.label;
   ctx.textBaseline = 'middle';
   ctx.textAlign = align;
-  // The team's name and cups left, in the game's pixel lettering.
-  const ink = { top: team === 'A' ? '#ffd9d2' : '#dbe8ff', bottom: teamColor(theme, team), outline: theme.colors.ink, shadow: 'rgba(0,0,0,0.6)' };
-  drawPixelType(ctx, `${cpuTeam ? 'CPU' : `TEAM ${team}`}  ${live}`, x, 29, 2, ink, align === 'left' ? 'left' : 'right');
-  if (names) {
-    ctx.font = theme.fonts.label;
-    ctx.fillStyle = c.textDim;
-    ctx.fillText(names, x, 46, room);
+  ctx.fillStyle = c.textDim;
+  const nx = left ? tx + big + 6 : tx - big - 6;
+  ctx.fillText(live.length === 1 ? 'cup left' : 'cups left', nx, y + 42, room - big - 6);
+  if (half) {
+    ctx.fillStyle = c.gold;
+    ctx.fillText(`${half} at half`, nx, y + 55, room - big - 6);
   }
-  // One mini cup per cup, showing its water level.
-  const step = Math.min(16, room / Math.max(1, cups.length));
-  const r = Math.min(6, (step - 2) / 2);
-  cups.forEach((cup, i) => {
-    const cx = align === 'left' ? x + r + i * step : x - r - i * step;
-    const cy = 66;
-    ctx.globalAlpha = cup.state === 'removed' ? 0.2 : 1;
-    ctx.fillStyle = team === 'A' ? c.cupTeamA : c.cupTeamB;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fill();
-    if (cup.state !== 'removed') {
-      ctx.fillStyle = cup.state === 'full' ? c.water : c.waterHalf;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r * (cup.state === 'full' ? 0.7 : 0.4), 0, Math.PI * 2);
-      ctx.fill();
+  const names = game.teamLine(team);
+  if (names) {
+    ctx.fillStyle = c.textDim;
+    ctx.fillText(names, tx, y + h - 16, room);
+  }
+}
+
+/** One pixel per dot, scaled up by 2: the overhead rack. */
+function drawRack(ctx: CanvasRenderingContext2D, theme: Theme, game: Game, team: TeamId, cups: Cup[], x: number, y: number, w: number, h: number, picked: string | null): void {
+  const c = theme.colors;
+  const cfg = game.cfg;
+  if (!cups.length) return;
+  const PX = 2;
+  const cw = Math.floor(w / PX);
+  const chh = Math.floor(h / PX);
+  // Fit the rack: table x runs across (Team A's back row on the left, as on the table), y down.
+  const xs = cups.map((k) => k.x);
+  const ys = cups.map((k) => k.y);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+  const d = cfg.cups.diameter;
+  const scale = Math.min((cw - 2) / (maxX - minX + d), (chh - 2) / (maxY - minY + d));
+  const r = Math.max(2, Math.floor((d * scale) / 2) - 0.5);
+  const ox = cw / 2 - ((minX + maxX) / 2) * scale;
+  const oy = chh / 2 - ((minY + maxY) / 2) * scale;
+  const fill = team === 'A' ? c.cupTeamA : c.cupTeamB;
+  const bright = teamColor(theme, team);
+  const flashOn = Math.floor(game.time * 6) % 2 === 0;
+  const recent = new Set(game.cupFx.filter((f) => f.team === team && game.time - f.time < 0.9).map((f) => f.cupId));
+  const dot = (px: number, py: number, col: string) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(x + px * PX, y + py * PX, PX, PX);
+  };
+  for (const cup of cups) {
+    const cx = Math.round(ox + cup.x * scale);
+    const cy = Math.round(oy + cup.y * scale);
+    const flash = recent.has(cup.id) && flashOn;
+    for (let j = -Math.ceil(r); j <= Math.ceil(r); j++)
+      for (let i = -Math.ceil(r); i <= Math.ceil(r); i++) {
+        const dd = Math.hypot(i, j);
+        if (dd > r + 0.35) continue;
+        const rim = dd > r - 1.1;
+        const px = cx + i;
+        const py = cy + j;
+        if (cup.state === 'removed') {
+          // Gone: every other rim dot, faint.
+          if (rim && (i + j) % 2 === 0) dot(px, py, 'rgba(255, 244, 220, 0.22)');
+        } else if (cup.state === 'half') {
+          // Down to half: a bright ring with the lower half filled.
+          if (rim) dot(px, py, flash ? '#ffffff' : bright);
+          else if (j > 0) dot(px, py, fill);
+          else dot(px, py, 'rgba(0,0,0,0.55)');
+        } else {
+          // Full: solid, with a light glint top-left.
+          if (rim) dot(px, py, flash ? '#ffffff' : bright);
+          else dot(px, py, i < 0 && j < 0 && dd > r * 0.35 && dd < r - 0.6 ? 'rgba(255,255,255,0.75)' : fill);
+        }
+      }
+    if (picked === cup.id && flashOn) {
+      ctx.strokeStyle = c.penaltyCursor;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + (cx - r - 1.5) * PX, y + (cy - r - 1.5) * PX, (2 * r + 3) * PX, (2 * r + 3) * PX);
     }
-    ctx.globalAlpha = 1;
-  });
+  }
 }

@@ -270,6 +270,15 @@ export function injectStyles(theme: Theme): void {
   #ui .empty { border-style: dashed; text-align: center; color: ${c.textDim}; padding: 22px 14px; }
   #ui .setting { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
   #ui .pickgrid.cups { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+  #ui .panel.table-setup { max-width: 1040px; }
+  #ui .table-cols { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 18px; align-items: start; }
+  #ui .table-preview { display: flex; flex-direction: column; gap: 8px; }
+  #ui .table-preview .cup-stage { display: flex; justify-content: center; padding: 8px; background: ${c.uiField}; border: 2px solid ${c.ink}; }
+  #ui .cup-icon.big { width: 96px; image-rendering: pixelated; }
+  #ui .pickgrid.tables.compact { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  #ui .pickgrid.spots { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+  #ui .spot-card { min-height: 64px; justify-content: center; }
+  @media (max-width: 720px) { #ui .table-cols { grid-template-columns: 1fr; } #ui .table-preview .table-shot { max-height: 120px; object-fit: contain; } }
   #ui canvas.cup-icon { width: 108px; height: 120px; image-rendering: pixelated; }
   #ui .pickgrid.chars { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
   #ui .pickcard { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 6px; min-width: 0; background: ${c.button}; }

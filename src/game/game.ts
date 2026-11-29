@@ -11,7 +11,7 @@ import { composeSprite } from '../core/sprite';
 import { withPassiveStats } from '../core/passives';
 import { effectiveStats, NEUTRAL_STATS, type Stats } from '../core/stats';
 import { DEFAULT_HIT_STYLES, DEFAULT_SERVE_STYLES, getStyle, type ShotStyle } from '../core/styles';
-import { diagonalOf, laneOf, quarterOf, quarterRect } from '../core/table';
+import { diagonalOf, laneOf, quarterOf, quarterRect, teamHalfRect, type Rect } from '../core/table';
 import { otherTeam, playerKey, type Cup, type PlayerId, type Side, type TeamId } from '../core/types';
 import { apexOffset, computeHit, computeServe, SPIN_LABELS, spinOf, timingLabel, timingQuality, timingWindow, type Aim, type AimSpec, type IncomingSpin, type SpinChoice, type SwingContext } from './shot';
 
@@ -91,6 +91,11 @@ export interface TeamInput {
   side?: Side;
   /** Direction pressed this frame, for menus / cup selection: -1 prev, +1 next. */
   nav: -1 | 0 | 1;
+  /**
+   * Touch aiming: move the crosshair by this much this frame (aim units, in
+   * screen axes: x right, y down), instead of the held directions.
+   */
+  aimDelta?: { x: number; y: number };
   /**
    * Online play: the timing quality (and seconds off the ideal moment) the
    * player saw on their own device when they pressed hit. The host uses these
@@ -351,8 +356,11 @@ export class Game {
     // Depth is measured from the edge nearest the hitter (the widthwise center line).
     const { x: x0, y: y0 } = this.defaultSpot(team, style);
     const range = this.aimRanges(serving);
-    const x = x0 + aim.x * range.depth;
-    const y = y0 + aim.y * range.lateral;
+    // The crosshair can't leave the area a shot could usefully land in: the
+    // opponents' half in a rally, the diagonal quarter for a serve.
+    const r = this.aimArea(team, serving);
+    const x = Math.max(r.x0, Math.min(r.x1, x0 + aim.x * range.depth));
+    const y = Math.max(r.y0, Math.min(r.y1, y0 + aim.y * range.lateral));
     let cup: Cup | null = null;
     if (!serving) {
       const mouth = this.cfg.cups.diameter / 2;
@@ -360,6 +368,29 @@ export class Game {
         if (c.state !== 'removed' && Math.hypot(c.x - x, c.y - y) <= mouth) cup = c;
     }
     return { x, y, cup };
+  }
+
+  /** Where `team`'s crosshair may go (table metres, a little inside the edges). */
+  aimArea(team: TeamId, serving: boolean): Rect {
+    const rect = serving ? quarterRect(this.cfg, quarterOf(diagonalOf(this.engine.peek().server))) : teamHalfRect(this.cfg, otherTeam(team));
+    const pad = 0.02;
+    return { x0: rect.x0 + pad, x1: rect.x1 - pad, y0: rect.y0 + pad, y1: rect.y1 - pad };
+  }
+
+  /** The aim-unit box that keeps `team`'s crosshair inside its aim area for `style` (the edges act as walls). */
+  aimLimits(team: TeamId, style: ShotStyle): { x0: number; x1: number; y0: number; y1: number } {
+    const serving = style.kind === 'serve';
+    const def = this.defaultSpot(team, style);
+    const range = this.aimRanges(serving);
+    const r = this.aimArea(team, serving);
+    const lim = (lo: number, hi: number, d: number, span: number): [number, number] => {
+      const a = Math.max(-1, (lo - d) / span);
+      const b = Math.min(1, (hi - d) / span);
+      return a <= b ? [a, b] : [(a + b) / 2, (a + b) / 2];
+    };
+    const [x0, x1] = lim(r.x0, r.x1, def.x, range.depth);
+    const [y0, y1] = lim(r.y0, r.y1, def.y, range.lateral);
+    return { x0, x1, y0, y1 };
   }
 
   /** The crosshair setting (aim units) that points `team`'s shot at a table point (clamped to the crosshair's range). */
@@ -459,13 +490,17 @@ export class Game {
       if (st.phase === 'awaitServe' && !this.tossing) this.aimLock[team] = false;
       if (this.timingCue(team)) this.aimLock[team] = true;
       if (this.aimLock[team]) continue;
-      const k = Game.aimOf(inputs[team]); // k.y = screen-down, k.x = screen-right
-      const speed = inputs[team].fine ? step * this.cfg.hitting.fineAim : step;
+      const touch = inputs[team].aimDelta;
+      const k = touch ?? Game.aimOf(inputs[team]); // k.y = screen-down, k.x = screen-right
+      const speed = touch ? 1 : inputs[team].fine ? step * this.cfg.hitting.fineAim : step;
       const f = this.controlFrames[team];
       const d = { x: -k.y * f.up[0] + k.x * f.right[0], y: -k.y * f.up[1] + k.x * f.right[1] };
       const a = this.aim[team];
-      a.x = Math.max(-1, Math.min(1, a.x + d.x * speed));
-      a.y = Math.max(-1, Math.min(1, a.y + d.y * speed));
+      const style = this.currentStyle(team);
+      const lim = style ? this.aimLimits(team, style) : { x0: -1, x1: 1, y0: -1, y1: 1 };
+      // Clamp from wherever it is now (a serve aim carried into a rally snaps inside first).
+      a.x = Math.max(lim.x0, Math.min(lim.x1, a.x + d.x * speed));
+      a.y = Math.max(lim.y0, Math.min(lim.y1, a.y + d.y * speed));
     }
   }
 
@@ -714,6 +749,17 @@ export class Game {
     // Only for about a round trip, though: if the host turned the hit down, show what it has.
     if (this.predicted && hz === this.predicted.base && this.time < this.predicted.until) return;
     this.predicted = null;
+    // An update sent just before a bounce this device has already shown is stale: replayed from
+    // there, a ball that clipped the table's very edge can miss it by a hair and drop off the end
+    // for a few frames. Skip such updates (for a fifth of a second at most) until the host's
+    // state has the bounce too.
+    const sameHits = hz === JSON.stringify(this.hitTimes);
+    const missingBounce = (['A', 'B'] as TeamId[]).some((t) => this.bounced[t] && !n.bo[t]);
+    if (this.ball.status === 'flying' && n.ball.s === 'flying' && sameHits && missingBounce && n.t < this.time) {
+      if (this.staleSince < 0) this.staleSince = this.time;
+      if (this.time - this.staleSince < 0.2 * this.cfg.physics.timeScale) return;
+    }
+    this.staleSince = -1;
     const before = this.ballShown();
     const wasFlying = this.ball.status === 'flying';
     const wasHeld = this.ball.status === 'held';
@@ -769,6 +815,8 @@ export class Game {
     this.lagCap = Math.max(0, Math.min(0.2, ahead)) * ts;
   }
 
+  /** Guest: when it started skipping updates from before a bounce it had shown (-1: not skipping). */
+  private staleSince = -1;
   /** Guest: the clock has been set from the host once (after that it's only nudged). */
   private clockSynced = false;
   /** Guest: the clock was slowed this frame already. */
