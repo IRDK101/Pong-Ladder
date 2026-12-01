@@ -3,7 +3,7 @@ import { makeConfig } from '../src/config';
 import { newCharacter } from '../src/core/character';
 import { CpuController } from '../src/game/ai';
 import { Game, genericRoster, idleInput } from '../src/game/game';
-import { packChar, unpackChar } from '../src/net/online';
+import { Lobby, packChar, unpackChar } from '../src/net/online';
 
 describe('online play', () => {
   it('a mirrored game follows the host, and the state fits in a presence card', () => {
@@ -139,5 +139,30 @@ describe('online play', () => {
     const p = packChar(c);
     expect(JSON.stringify(p).length).toBeLessThan(1500);
     expect(unpackChar(p)!.sprite.pixels!.pixels).toEqual(c.sprite.pixels.pixels);
+  });
+});
+
+describe('the lobby', () => {
+  const card = (name: string) => ({ pz: 1, name, level: 1, status: 'lobby', invite: null, answer: null, char: null, style: null });
+  const roomOf = (peers: { peer: string; by: string; isMe: boolean; sameTab: boolean; at: number; name: string }[]) =>
+    ({
+      presence: () => Promise.resolve(),
+      peers: () => peers.map((p) => ({ peer: p.peer, by: p.by, isMe: p.isMe, sameTab: p.sameTab, updatedAt: p.at, presence: card(p.name) })),
+      onPeers: () => () => {},
+    }) as unknown as ConstructorParameters<typeof Lobby>[0];
+
+  it('shows each person once: this page for me, the newest card for anyone with several open', () => {
+    const lb = new Lobby(
+      roomOf([
+        { peer: 'me1', by: 'u-me', isMe: true, sameTab: true, at: 1, name: 'Me' },
+        { peer: 'me2', by: 'u-me', isMe: true, sameTab: false, at: 9, name: 'Me' },
+        { peer: 'me3', by: 'u-me', isMe: true, sameTab: false, at: 9, name: 'Me' },
+        { peer: 'amy-old', by: 'u-amy', isMe: false, sameTab: false, at: 5, name: 'Amy' },
+        { peer: 'amy-new', by: 'u-amy', isMe: false, sameTab: false, at: 8, name: 'Amy' },
+        { peer: 'bob', by: 'u-bob', isMe: false, sameTab: false, at: 3, name: 'Bob' },
+      ]),
+      () => {},
+    );
+    expect(lb.peers().map((p) => p.peer).sort()).toEqual(['amy-new', 'bob', 'me1']);
   });
 });

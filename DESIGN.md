@@ -1498,3 +1498,43 @@ faster (the ball moves quicker), shots scatter up to 60% more, and the timing
 window keeps narrowing with rally length as before. Misses, games and chains
 are small chips under the bar; the referee's rule calls still show briefly
 under it (routine "good serve" calls don't).
+
+## Version 2.22 — Online presence, the app, a fuller home screen, crisper table and cups
+
+**Who's online.** A person shows once in the lobby, however many tabs or
+devices they have open: their own other tabs are left out, and for anyone else
+the newest card is used. Someone is only online while the game is on their
+screen: hiding the tab, switching apps or locking the phone takes their card
+down (it comes back when they return; a card in a match stays up so the other
+player's game keeps it). On the website each open page rewrites its card every
+25 seconds, and cards not refreshed for 80 seconds (a closed app that couldn't
+say goodbye) are ignored.
+
+**Challenge chime.** A new challenge plays a bright double "ding-ding-dong" and
+shows "Name challenges you!" on whatever screen the player is on, once per
+challenge, while the game is open.
+
+**The app.** The website is an installable web app: a manifest (name, icons,
+full screen, either orientation), pixel-art icons (a red cup and a ball), and a
+service worker that keeps the game's files so it starts without a connection
+(pages are fetched fresh when online, so updates arrive straight away; sign-in
+and online play always use the network). More → Get the app installs it where
+the browser offers that (Chrome, Edge, Android), or shows the steps for the
+device (Safari's Share → Add to Home Screen on iPhones and iPads). On the
+claude.ai version it links to the website, where installing works.
+
+**Home screen spacing.** The groups on the right are wider and taller (headings
+112 tall on wide screens; while one is open the closed ones slim to 84 so its
+rows have room). The left side is a close-knit block: the title, a taller
+career switch and a bigger Collection card with small gaps between them,
+centered on the same height as the groups. More gains a Get the app row.
+
+**Crisper table and cups.** The table top, still drawn finely so its painted
+lines survive perspective, is snapped back onto the table art's own colors with
+hard edges (no blurry in-between shades). Each cup is drawn on its own small
+canvas, its edges snapped to a few levels of see-through, and given a one-pixel
+ink outline like the players (lighter on small, far cups), so the cups in a
+rack stand apart. The aim marker is pixel art: an ink ring around the team
+color with a light inner line, four tick bars and a center dot (an X off the
+table), traced on the pixel grid; locked in, the inside fills with a flashing
+checkerboard.

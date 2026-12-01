@@ -19,7 +19,8 @@ import { project, teamCamera, type Camera } from './camera';
 import { suitSprite } from '../core/spacesuit';
 import { drawMoon } from './moon3d';
 import { drawBasement, drawTableAt } from './basement3d';
-import { disc, IDENTITY, line, ring } from './prims';
+import { disc, IDENTITY, line, ring, screenEllipse } from './prims';
+import { crispLayer, pixelDither, pixelRing } from './crisp';
 import { SPIN_LABELS } from '../game/shot';
 import type { View } from './renderer';
 
@@ -418,7 +419,7 @@ function drawScene(b: CanvasRenderingContext2D, h: CanvasRenderingContext2D, f: 
     if (cup.state === 'removed') continue;
     const wob = game.cupWobble(cup.team, cup.id);
     const shown = wob.dx || wob.dy ? { ...cup, x: cup.x + wob.dx, y: cup.y + wob.dy } : cup;
-    items.push({ depth: depthOf({ x: cup.x, y: cup.y, z: 0 }), draw: () => drawCup(h, theme, cfg, ch, shown, cup === penaltyCup, game.time) });
+    items.push({ depth: depthOf({ x: cup.x, y: cup.y, z: 0 }), draw: () => drawCupCrisp(h, theme, cfg, ch, shown, cup === penaltyCup, game.time) });
   }
   if (ball.status !== 'sunk' && !hidden) items.push({ depth: depthOf(ball.pos), draw: () => drawBall(h, theme, cfg, ch, game.ballShown(), ball.vel, ball.fx, out) });
   items.sort((a, c) => c.depth - a.depth);
@@ -600,32 +601,60 @@ function drawAim(h: CanvasRenderingContext2D, theme: Theme, game: Game, cam: Cam
   // The marker floats at table height, even past the edge, so it reads as just off the table.
   const z = 0.003;
   const R = 0.085 + (locked ? 0 : 0.008 * Math.sin(game.time * 6));
-  const c = { x: t.x, y: t.y, z };
-  if (locked) {
-    const a0 = h.globalAlpha;
-    h.globalAlpha = a0 * (flash ? 0.45 : 0.25);
-    disc(h, cam, c, R, col, 24);
-    h.globalAlpha = a0;
-  }
-  // A dark edge and a light inner line around a strong team color, so it reads under clear cups and on any table.
-  ring(h, cam, c, R, dark, 5, 28);
-  ring(h, cam, c, R, col, 3, 28);
-  ring(h, cam, c, R * 0.86, 'rgba(255,255,255,0.55)', 1, 28);
+  const e = screenEllipse(cam, { x: t.x, y: t.y, z }, R);
+  if (!e) return;
+  // Pixel art, traced on the pixel grid like the players: an ink ring, the team color inside it and a
+  // light inner line; four tick marks; a center dot (an X when aimed off the table). Locked in, the
+  // inside fills with a checkerboard tint and the whole marker flashes.
+  const cx = Math.round(e.x * 2) / 2;
+  const cy = Math.round(e.y * 2) / 2;
+  const rx = Math.max(3, e.rx);
+  const ry = Math.max(2, e.ry);
+  const th = Math.max(1, Math.round(rx / 7));
+  if (locked) pixelDither(h, cx, cy, rx - th, ry - th, col, flash ? 0 : 1);
+  pixelRing(h, cx, cy, rx + 1, ry + 1, th + 2, dark);
+  pixelRing(h, cx, cy, rx, ry, th, col);
+  pixelRing(h, cx, cy, rx - th, ry - th, 1, 'rgba(255,255,255,0.55)');
+  const span = locked ? 0.45 : 0.75;
   const tick = (dx: number, dy: number) => {
-    const a = { x: t.x + dx * R * 1.25, y: t.y + dy * R * 1.25, z };
-    const e = { x: t.x + dx * R * (locked ? 1.45 : 1.75), y: t.y + dy * R * (locked ? 1.45 : 1.75), z };
-    line(h, cam, a, e, dark, 5);
-    line(h, cam, a, e, col, 3);
+    // A short bar of pixels pointing at the center, with an ink border.
+    const ax = cx + dx * (rx + 2);
+    const ay = cy + dy * (ry + 2);
+    const len = Math.max(2, Math.round((dx ? rx : ry) * span));
+    const w = Math.max(1, th);
+    const bx = dx > 0 ? ax : dx < 0 ? ax - len : cx - w / 2;
+    const by = dy > 0 ? ay : dy < 0 ? ay - len : cy - w / 2;
+    const bw = dx ? len : w;
+    const bh = dy ? len : w;
+    h.fillStyle = dark;
+    h.fillRect(Math.round(bx) - 1, Math.round(by) - 1, Math.round(bw) + 2, Math.round(bh) + 2);
+    h.fillStyle = col;
+    h.fillRect(Math.round(bx), Math.round(by), Math.round(bw), Math.round(bh));
   };
   tick(1, 0);
   tick(-1, 0);
   tick(0, 1);
   tick(0, -1);
+  const px = Math.round(cx);
+  const py = Math.round(cy);
   if (off) {
-    const d = R * 0.5;
-    line(h, cam, { x: t.x - d, y: t.y - d, z }, { x: t.x + d, y: t.y + d, z }, col, 2);
-    line(h, cam, { x: t.x - d, y: t.y + d, z }, { x: t.x + d, y: t.y - d, z }, col, 2);
-  } else disc(h, cam, c, 0.012, col, 10);
+    const k = Math.max(2, Math.round(ry * 0.5));
+    for (let i = -k; i <= k; i++) {
+      h.fillStyle = dark;
+      h.fillRect(px + i - 1, py + i - 1, 3, 3);
+      h.fillRect(px + i - 1, py - i - 1, 3, 3);
+    }
+    h.fillStyle = col;
+    for (let i = -k; i <= k; i++) {
+      h.fillRect(px + i, py + i, 1, 1);
+      h.fillRect(px + i, py - i, 1, 1);
+    }
+  } else {
+    h.fillStyle = dark;
+    h.fillRect(px - 2, py - 2, 4, 4);
+    h.fillStyle = col;
+    h.fillRect(px - 1, py - 1, 2, 2);
+  }
 }
 
 /**
@@ -965,6 +994,41 @@ function drawLabels(ctx: CanvasRenderingContext2D, theme: Theme, game: Game, vp:
     pill(ctx, `Team ${vp.team} view`, vp.x + 64, vp.y + theme.hudTop + 30, 'rgba(20,14,10,0.8)', vp.team === 'A' ? c.teamA : c.teamB);
   }
   ctx.restore();
+}
+
+let cupTmpC: HTMLCanvasElement | null = null;
+/**
+ * A cup as pixel art: drawn on its own small canvas, given hard edges and a one-pixel ink outline
+ * (crispLayer), then placed. Each cup outlined on its own keeps the cups in a rack apart.
+ */
+function drawCupCrisp(h: CanvasRenderingContext2D, theme: Theme, cfg: GameConfig, cam: Camera, cup: Cup, selected: boolean, time: number): void {
+  const r = cfg.cups.diameter / 2;
+  const H = cfg.physics.cupHeight;
+  const top = screenEllipse(cam, { x: cup.x, y: cup.y, z: H }, r * (selected ? 1.75 : 1.15));
+  const bot = screenEllipse(cam, { x: cup.x, y: cup.y, z: 0 }, r * (selected ? 1.75 : 1.15));
+  if (!top || !bot) return drawCup(h, theme, cfg, cam, cup, selected, time);
+  const x0 = Math.floor(Math.min(top.x - top.rx, bot.x - bot.rx)) - 3;
+  const x1 = Math.ceil(Math.max(top.x + top.rx, bot.x + bot.rx)) + 3;
+  // Room above the rim for a stemmed glass's bowl and a splash.
+  const y0 = Math.floor(top.y - top.ry - (top.y - bot.y < 0 ? (bot.y - top.y) * 0.6 : 0)) - 4;
+  const y1 = Math.ceil(bot.y + bot.ry) + 3;
+  const w = x1 - x0;
+  const hh = y1 - y0;
+  if (w <= 0 || hh <= 0 || w > 400 || hh > 400) return drawCup(h, theme, cfg, cam, cup, selected, time);
+  const cupTmp = (cupTmpC ??= document.createElement('canvas'));
+  if (cupTmp.width < w || cupTmp.height < hh) {
+    cupTmp.width = Math.max(cupTmp.width, w);
+    cupTmp.height = Math.max(cupTmp.height, hh);
+  }
+  const t = cupTmp.getContext('2d', { willReadFrequently: true })!;
+  t.setTransform(1, 0, 0, 1, 0, 0);
+  t.clearRect(0, 0, w, hh);
+  t.setTransform(1, 0, 0, 1, -x0, -y0);
+  drawCup(t, theme, cfg, cam, cup, selected, time);
+  t.setTransform(1, 0, 0, 1, 0, 0);
+  // Small, far cups get a lighter outline (a full one would swamp them).
+  crispLayer(t, w, hh, Math.round(Math.max(60, Math.min(200, (top.rx - 4) * 30))));
+  h.drawImage(cupTmp, 0, 0, w, hh, x0, y0, w, hh);
 }
 
 /** A cup in the player's chosen look (render/cups.ts), with the penalty-pick ring when selected. */

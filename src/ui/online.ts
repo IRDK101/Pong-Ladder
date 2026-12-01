@@ -7,6 +7,7 @@ import { Lobby, matchRoomName, newMatchId, packChar, unpackChar, type LobbyPeer,
 import { DESIGN_ORDER, DESIGNS } from '../render/designs';
 import { VENUE_ORDER, VENUES } from '../render/basement';
 import type { TableDesign, Venue } from '../config';
+import { sfx } from '../audio';
 import { h, spriteImage, type Overlay } from './dom';
 import { levelOf, SPEED_MID, SPEED_STEPS, speedStepOf } from './menu';
 import { styledName } from './nameStyle';
@@ -127,6 +128,10 @@ export class OnlineScreen {
   private playing = false;
   /** Opponents' characters, remembered (a host's card drops its character while it plays). */
   private known = new Map<string, Character>();
+  /** Challenges already announced (chime once per challenge). */
+  private heard = new Set<string>();
+  /** A new challenge came in (the chime has played): show it wherever the player is. */
+  onChallenge: ((from: string) => void) | null = null;
 
   /** The match ended and the player left its end screen. */
   matchOver(): void {
@@ -166,6 +171,14 @@ export class OnlineScreen {
     for (const p of lb.peers()) {
       const c = !p.isMe && unpackChar(p.card.char);
       if (c) this.known.set(p.peer, c);
+    }
+    // A new challenge for this player: a chime and a heads-up, once each.
+    for (const p of lb.incoming()) {
+      const key = `${p.peer}:${p.card.invite!.id}`;
+      if (this.heard.has(key)) continue;
+      this.heard.add(key);
+      sfx.challenge();
+      this.onChallenge?.(p.card.name);
     }
     // Our challenge (or rematch) was answered.
     const ans = lb.answer();

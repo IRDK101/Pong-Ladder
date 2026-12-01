@@ -40,6 +40,7 @@ import { GameSounds, MUSIC_LEVELS, playMusic, setMusicLevel, setVolume, sfx, sto
 import { AIM_PACE, cleanPrefs, DEFAULT_PREFS, PREFS_KEY, SettingsScreen, toggleFullscreen, type Prefs } from './ui/settings';
 import { CharacterPicker, loadSelection, mySlots, otherPinnedFor, otherSlots, pinnedFor, playersLabel, SELECTION_KEY, TablePicker } from './ui/picker';
 import { showBackup } from './ui/backup';
+import { appHint, setupApp, showInstall } from './app/install';
 import { hasTrackedPlayers, showSummary } from './ui/summary';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -137,6 +138,9 @@ menu.onChange = () => kv.setItem(MENU_KEY, JSON.stringify(menu.snapshot()));
 const account = new Account(store, baseCfg, kv);
 menu.tableLocked = (v) => !account.tableUnlocked(v);
 menu.careerAllowed = () => account.careerAllowed;
+// Installable as an app from the website (service worker, install offer).
+menu.appInfo = appHint;
+setupApp(() => menu.onChange?.());
 menu.careerInfo = () => {
   const s = account.career;
   if (!s) return null;
@@ -600,6 +604,8 @@ const onlineScreen = new OnlineScreen(overlay, {
     toMenu();
   },
 });
+// A challenge came in: the chime has played; say who, wherever the player is (the Online match row shows it too).
+onlineScreen.onChallenge = (from) => flash(`${from} challenges you! Open Online match to answer`);
 const profileScreen = new ProfileScreen(overlay, store, baseCfg, account, {
   collection: () => collection.show(),
   characters: () => characters.showList(),
@@ -937,6 +943,8 @@ function runMenuAction(action: MenuAction): void {
       return openPanel(() => characterPicker.show());
     case 'characters':
       return openPanel(() => characters.showList());
+    case 'install':
+      return openPanel(() => showInstall(overlay, () => toMenu()));
     case 'settings':
       return openPanel(() => settingsScreen.show());
     case 'backup':

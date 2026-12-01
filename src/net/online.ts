@@ -23,6 +23,8 @@ export interface RoomPeer {
   isMe: boolean;
   sameTab: boolean;
   presence: Readonly<Record<string, unknown>>;
+  /** When the card was last written (ms), where the room says. */
+  updatedAt?: number;
 }
 interface PeersChange {
   peers: readonly RoomPeer[];
@@ -142,6 +144,9 @@ export function cardOf(p: Pick<RoomPeer, "presence">): LobbyCard | null {
 }
 
 /** The lobby: who's around, and challenges between them. */
+/** Every lobby card field, cleared. */
+const CLEAR_CARD: Record<string, null> = { pz: null, name: null, level: null, style: null, status: null, char: null, invite: null, answer: null, mid: null, net: null, inp: null, final: null };
+
 export class Lobby {
   private unsub: (() => void) | null = null;
   me: LobbyCard | null = null;
@@ -176,16 +181,45 @@ export class Lobby {
     return this.room.peers().find((p) => p.isMe && p.sameTab)?.peer ?? null;
   }
 
+  /**
+   * Everyone in the lobby, one card per person: this page for its own player (their other
+   * tabs and devices are left out), and the newest card of anyone else who has several open.
+   */
   peers(): LobbyPeer[] {
-    return this.room
-      .peers()
-      .map((p) => ({ peer: p.peer, by: p.by, isMe: p.isMe && p.sameTab, card: cardOf(p) }))
-      .filter((p): p is LobbyPeer => !!p.card);
+    const raw = this.room.peers();
+    const cards = raw.map((p) => ({ peer: p.peer, by: p.by, isMe: p.isMe && p.sameTab, otherTabOfMine: p.isMe && !p.sameTab, at: p.updatedAt ?? 0, card: cardOf(p) }));
+    const newest = new Map<string, { peer: string; at: number }>();
+    for (const c of cards) {
+      if (!c.card || c.isMe || c.otherTabOfMine || !c.by) continue;
+      const was = newest.get(c.by);
+      if (!was || c.at > was.at || (c.at === was.at && c.peer > was.peer)) newest.set(c.by, { peer: c.peer, at: c.at });
+    }
+    return cards
+      .filter((c) => c.card && !c.otherTabOfMine && (c.isMe || !c.by || newest.get(c.by)?.peer === c.peer))
+      .map((c) => ({ peer: c.peer, by: c.by, isMe: c.isMe, card: c.card! }));
   }
+
+  /** The card is only out while the game is on screen (a hidden tab or a locked phone isn't "online"). */
+  private hidden = false;
+  private watchingVisibility = false;
+  private onVisibility = (): void => {
+    const hide = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    if (hide === this.hidden || !this.me) return;
+    // A match keeps its card: the other player's game is watching it.
+    if (hide && this.me.status === 'playing') return;
+    this.hidden = hide;
+    if (hide) void this.room.presence(CLEAR_CARD).catch(() => {});
+    else this.send({ ...this.me });
+  };
 
   open(card: Omit<LobbyCard, 'pz' | 'invite' | 'answer' | 'status'>): void {
     this.me = { pz: 1, status: 'lobby', invite: null, answer: null, ...card };
-    this.send({ ...this.me });
+    this.hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    if (!this.hidden) this.send({ ...this.me });
+    if (!this.watchingVisibility && typeof document !== 'undefined') {
+      this.watchingVisibility = true;
+      document.addEventListener('visibilitychange', this.onVisibility);
+    }
     this.unsub?.();
     this.unsub = this.room.onPeers(
       () => this.onChange(),
@@ -199,7 +233,10 @@ export class Lobby {
   update(patch: Partial<LobbyCard>): void {
     if (!this.me) return;
     this.me = { ...this.me, ...patch };
-    this.send({ ...this.me });
+    // Back on screen for a match, or still hidden: only send while visible (matches always send).
+    this.hidden = this.me.status !== 'playing' && typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    if (!this.hidden) this.send({ ...this.me });
+    else void this.room.presence(CLEAR_CARD).catch(() => {});
     this.onChange();
   }
 
@@ -208,7 +245,7 @@ export class Lobby {
     this.unsub?.();
     this.unsub = null;
     this.me = null;
-    void this.room.presence({ pz: null, name: null, level: null, style: null, status: null, char: null, invite: null, answer: null, ...MATCH_CLEAR }).catch(() => {});
+    void this.room.presence(CLEAR_CARD).catch(() => {});
   }
 
   /** Challenges addressed to this page. */

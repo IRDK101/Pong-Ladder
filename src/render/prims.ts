@@ -3,6 +3,7 @@
 
 import type { Vec3 } from '../core/physics';
 import { project, projectPolygon, type Camera } from './camera';
+import { snapToArt } from './crisp';
 
 export function poly(b: CanvasRenderingContext2D, cam: Camera, pts: Vec3[], fill: string): void {
   const s = projectPolygon(cam, pts);
@@ -311,6 +312,8 @@ export function texturedTopFine(h: CanvasRenderingContext2D, cam: Camera, img: H
     ox.imageSmoothingEnabled = true;
     ox.imageSmoothingQuality = 'high';
     ox.drawImage(mid, 0, 0, cw, chh);
+    // Back onto the art's own colors with hard edges: crisp pixels, not a blur.
+    snapToArt(ox, img);
     if (topCache.size > 40) topCache.delete(topCache.keys().next().value!);
     topCache.set(id, out);
   }

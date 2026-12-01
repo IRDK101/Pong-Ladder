@@ -160,7 +160,13 @@ function makeRoom(db: Database, uid: string, path: string, me: string) {
   const stops: (() => void)[] = [];
   const mine = child(lobby, me);
   let mineObj: Record<string, Json> = {};
-  let others = new Map<string, { by: string | null; p: Record<string, Json>; raw: string }>();
+  let others = new Map<string, { by: string | null; p: Record<string, Json>; raw: string; t: number }>();
+  // Cards are rewritten every HEARTBEAT ms while the page is open; one not refreshed for STALE ms
+  // belongs to a page that died without saying goodbye (a killed app, a lost connection) and is ignored.
+  const HEARTBEAT = 25_000;
+  const STALE = 80_000;
+  let serverOffset = 0;
+  let beat: ReturnType<typeof setInterval> | null = null;
   let snapshot: readonly Peer[] = Object.freeze([]);
   let isConnected = false;
   const handlers = new Set<{ fn: (c: PeersChange) => void; err?: (e: { code: string }) => void }>();
@@ -178,15 +184,16 @@ function makeRoom(db: Database, uid: string, path: string, me: string) {
     const now = Date.now();
     const old = prev;
     const next = new Map<string, Peer>();
-    const add = (peer: string, by: string | null, p: Record<string, Json>, raw: string) => {
+    const add = (peer: string, by: string | null, p: Record<string, Json>, raw: string, t = now) => {
       const was = old.get(peer);
-      const same = was && JSON.stringify(was.presence) === raw;
-      const item: Peer = same ? was! : Object.freeze({ peer, by, isMe: by === uid, sameTab: peer === me, kind: 'viewer', guest: false, presence: Object.freeze(p), updatedAt: now });
+      const same = was && JSON.stringify(was.presence) === raw && was.updatedAt === t;
+      const item: Peer = same ? was! : Object.freeze({ peer, by, isMe: by === uid, sameTab: peer === me, kind: 'viewer', guest: false, presence: Object.freeze(p), updatedAt: t });
       next.set(peer, item);
       list.push(item);
     };
-    add(me, uid, { ...mineObj }, JSON.stringify(mineObj));
-    for (const [peer, o] of others) if (peer !== me) add(peer, o.by, o.p, o.raw);
+    add(me, uid, { ...mineObj }, JSON.stringify(mineObj), 1);
+    const serverNow = now + serverOffset;
+    for (const [peer, o] of others) if (peer !== me && (!o.t || serverNow - o.t < STALE)) add(peer, o.by, o.p, o.raw, o.t || now);
     const joined = list.filter((p) => !old.has(p.peer));
     const left = [...old.values()].filter((p) => !next.has(p.peer));
     const updated = list.filter((p) => old.has(p.peer) && old.get(p.peer) !== p);
@@ -209,12 +216,12 @@ function makeRoom(db: Database, uid: string, path: string, me: string) {
     stops.push(onValue(
       lobby,
       (snap) => {
-        const m = new Map<string, { by: string | null; p: Record<string, Json>; raw: string }>();
+        const m = new Map<string, { by: string | null; p: Record<string, Json>; raw: string; t: number }>();
         snap.forEach((c) => {
-          const v = c.val() as { by?: string; p?: string } | null;
+          const v = c.val() as { by?: string; p?: string; t?: number } | null;
           if (!v || typeof v.p !== 'string' || !c.key) return;
           try {
-            m.set(c.key, { by: typeof v.by === 'string' ? v.by : null, p: JSON.parse(v.p), raw: v.p });
+            m.set(c.key, { by: typeof v.by === 'string' ? v.by : null, p: JSON.parse(v.p), raw: v.p, t: typeof v.t === 'number' ? v.t : 0 });
           } catch {
             /* skip a malformed card */
           }
@@ -227,6 +234,18 @@ function makeRoom(db: Database, uid: string, path: string, me: string) {
         for (const h of handlers) h.err?.({ code: 'not_granted' });
       },
     ));
+    stops.push(onValue(ref(db, '.info/serverTimeOffset'), (s) => {
+      serverOffset = typeof s.val() === 'number' ? s.val() : 0;
+    }));
+    // Heartbeat: refresh our card (while it's out), and look again for cards gone stale.
+    beat = setInterval(() => {
+      if (Object.keys(mineObj).length && isConnected) flush();
+      deliver();
+    }, HEARTBEAT);
+    stops.push(() => {
+      if (beat) clearInterval(beat);
+      beat = null;
+    });
     stops.push(onValue(ref(db, '.info/connected'), (s) => {
       isConnected = s.val() === true;
       for (const h of connHandlers) h(isConnected);

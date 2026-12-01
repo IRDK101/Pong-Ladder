@@ -379,6 +379,8 @@ export function injectStyles(theme: Theme): void {
   #ui .ladder-rung .card-stats, #ui .ladder-rung .statline { max-width: 320px; }
   #ui .ladder-rung.master:not(.beaten) { background: linear-gradient(90deg, rgba(255, 196, 64, 0.12), transparent 60%); }
   #ui .ladder-rung.master b { color: ${c.gold}; }
+  #ui .install-steps { margin: 4px 0 8px; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; font-size: 16px; }
+  #ui .install-steps li::marker { color: ${c.gold}; font-family: ${PIXEL_CAPS}; }
   #ui .career-mates { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
   #ui .career-mates .mate { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px; text-align: center; font-size: 13px; }
   #ui .career-top { display: flex; flex-wrap: wrap; gap: 14px; align-items: stretch; }

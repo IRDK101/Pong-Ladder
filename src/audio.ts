@@ -146,6 +146,15 @@ export const sfx = {
     tone('triangle', 1319, 1319, 0.45, 0.4, 0.44);
     tone('sine', 659, 659, 0.45, 0.2, 0.44);
   },
+  /** A challenge came in: a bright three-note "ding-ding-dong", twice, hard to miss. */
+  challenge(): void {
+    for (const at of [0, 0.55]) {
+      tone('triangle', 1319, 1319, 0.14, 0.45, at);
+      tone('triangle', 1568, 1568, 0.14, 0.45, at + 0.12);
+      tone('triangle', 2093, 2093, 0.3, 0.45, at + 0.24);
+      tone('sine', 1047, 1047, 0.35, 0.25, at + 0.24);
+    }
+  },
   lose(): void {
     [392, 330, 262].forEach((f, i) => tone('triangle', f, f * 0.97, 0.22, 0.35, i * 0.17));
     tone('sine', 196, 185, 0.5, 0.25, 0.51);

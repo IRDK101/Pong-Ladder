@@ -127,7 +127,7 @@ export type OptionId = 'players' | 'cpu' | 'view' | 'table' | 'setting' | 'spot'
 /** Home-screen rows. Spot, Cups, Match, View and Ski collision are set on the Table and House rules screens. */
 /** The four home-screen groups (each a drop-down heading). */
 export type GroupId = 'gCareer' | 'gMatch' | 'gPlay' | 'gMore';
-export type RowId = GroupId | 'careerToggle' | 'cNext' | 'cLadder' | 'cPlayer' | 'players' | 'cpu' | 'table' | 'speed' | 'rules' | 'mobile' | 'playingAs' | 'collection' | 'quick' | 'draft' | 'online' | 'characters' | 'account' | 'leaderboard' | 'help' | 'settings';
+export type RowId = GroupId | 'careerToggle' | 'cNext' | 'cLadder' | 'cPlayer' | 'players' | 'cpu' | 'table' | 'speed' | 'rules' | 'mobile' | 'playingAs' | 'collection' | 'quick' | 'draft' | 'online' | 'characters' | 'account' | 'leaderboard' | 'help' | 'settings' | 'install';
 /** Rows that open a drop-down list of their values. */
 export type DropId = 'players' | 'cpu';
 
@@ -161,7 +161,7 @@ const SETTING_ROW = CHOICES.findIndex((c) => c.id === 'setting');
 const SPOT_ROW = CHOICES.findIndex((c) => c.id === 'spot');
 const choiceIndex = (id: RowId | OptionId) => CHOICES.findIndex((c) => c.id === id);
 
-export type MenuAction = 'draft' | 'quick' | 'online' | 'leaderboard' | 'pickTable' | 'pickCharacters' | 'rules' | 'toggleMobile' | 'careerToggle' | 'careerNext' | 'careerLadder' | 'careerPlayer' | 'collection' | 'characters' | 'account' | 'help' | 'settings' | 'backup' | null;
+export type MenuAction = 'draft' | 'quick' | 'online' | 'leaderboard' | 'pickTable' | 'pickCharacters' | 'rules' | 'toggleMobile' | 'careerToggle' | 'careerNext' | 'careerLadder' | 'careerPlayer' | 'collection' | 'characters' | 'account' | 'help' | 'settings' | 'install' | 'backup' | null;
 
 export interface MenuRow {
   id: RowId;
@@ -203,14 +203,14 @@ type Group = { id: GroupId; title: string; ids: RowId[] };
 const FREE_GROUPS: Group[] = [
   { id: 'gMatch', title: 'MATCH', ids: ['players', 'cpu', 'playingAs', 'table', 'speed', 'rules'] },
   { id: 'gPlay', title: 'PLAY', ids: ['quick', 'draft', 'online'] },
-  { id: 'gMore', title: 'MORE', ids: ['characters', 'account', 'leaderboard', 'help', 'settings', 'mobile'] },
+  { id: 'gMore', title: 'MORE', ids: ['characters', 'account', 'leaderboard', 'help', 'settings', 'install', 'mobile'] },
 ];
 /** Road to Masters: the career, the table it's played on, and the rest. */
 const CAREER_GROUPS: Group[] = [
   { id: 'gCareer', title: 'CAREER', ids: ['cNext', 'cLadder', 'cPlayer'] },
   // No Speed row: the ball's pace is set by how far up the road you are.
   { id: 'gMatch', title: 'MATCH', ids: ['table'] },
-  { id: 'gMore', title: 'MORE', ids: ['account', 'leaderboard', 'help', 'settings', 'mobile'] },
+  { id: 'gMore', title: 'MORE', ids: ['account', 'leaderboard', 'help', 'settings', 'install', 'mobile'] },
 ];
 /** The groups on screen now (one menu per page, like openGroup). */
 let GROUPS: Group[] = FREE_GROUPS;
@@ -218,7 +218,7 @@ const GROUP_IDS: GroupId[] = ['gCareer', 'gMatch', 'gPlay', 'gMore'];
 const isGroup = (id: RowId): id is GroupId => (GROUP_IDS as RowId[]).includes(id);
 
 /** Row heights (design pixels). */
-const ROW_H: Partial<Record<RowId, number>> = { cNext: 48, cLadder: 36, cPlayer: 36, players: 30, cpu: 30, playingAs: 46, table: 46, speed: 46, rules: 42, quick: 44, draft: 44, online: 44, characters: 28, account: 28, leaderboard: 28, help: 28, settings: 28, mobile: 30 };
+const ROW_H: Partial<Record<RowId, number>> = { cNext: 48, cLadder: 36, cPlayer: 36, players: 30, cpu: 30, playingAs: 46, table: 46, speed: 46, rules: 42, quick: 44, draft: 44, online: 44, characters: 28, account: 28, leaderboard: 28, help: 28, settings: 28, install: 28, mobile: 30 };
 
 /** The open group, shared by the layout (one menu per page). */
 let openGroup: GroupId | null = 'gPlay';
@@ -236,15 +236,17 @@ function leftStack(kind: MenuKind, car: boolean): { title: Box; scale: number; t
     return { title: { x: PX, y: car ? 14 : 24, w: PW, h: 200 }, scale: 4, toggle: { x: PX + 16, y: 262, w: PW - 32, h: 44 }, collection: { x: PX + 16, y: 326, w: PW - 32, h: 38 } };
   }
   const short = kind === 'short';
-  const col = short ? { top: 8, bottom: 430 } : { top: 14, bottom: 648 };
-  const x = short ? LX : 53;
-  const w = short ? LW : 474;
-  const scale = short ? 4 : 5;
+  const col = short ? { top: 6, bottom: 432 } : { top: 10, bottom: 652 };
+  const x = short ? 34 : 36;
+  const w = short ? 506 : 504;
+  const scale = 5;
   const titleH = LOGO_H * scale + (car ? (short ? 34 : 44) : 0);
-  const toggleH = short ? 32 : 46;
-  const collH = short ? 30 : 82;
-  const gap = Math.max(10, (col.bottom - col.top - titleH - toggleH - collH) / 4);
-  let y = col.top + gap;
+  const toggleH = short ? 40 : 70;
+  const collH = short ? 38 : 104;
+  // A close-knit block (gaps kept small), centered on the same height as the groups on the right.
+  const free = col.bottom - col.top - titleH - toggleH - collH;
+  const gap = Math.max(8, Math.min(short ? 18 : 30, free / 4));
+  let y = col.top + (free - gap * 2) / 2;
   const title = { x, y, w, h: titleH };
   y += titleH + gap;
   const toggle = { x, y, w, h: toggleH };
@@ -257,25 +259,25 @@ function layoutFor(kind: MenuKind, open: GroupId | null): Partial<Record<RowId, 
   const out: Partial<Record<RowId, Box>> = {};
   // The groups fill their column top to bottom: tall headings, bigger rows, and whatever room is
   // left shared out evenly between the groups.
-  const col = kind === 'portrait' ? { x: PX, w: PW, top: 432, bottom: 975 } : kind === 'short' ? { x: 584, w: 512, top: 8, bottom: 430 } : { x: 584, w: 512, top: 14, bottom: 648 };
+  const col = kind === 'portrait' ? { x: PX, w: PW, top: 432, bottom: 975 } : kind === 'short' ? { x: 566, w: 548, top: 6, bottom: 432 } : { x: 562, w: 552, top: 10, bottom: 652 };
   // Career mode adds the gold subtitle under the title, so the left block sits a little higher then.
   const car = GROUPS === CAREER_GROUPS;
   const left = leftStack(kind, car);
   out.careerToggle = left.toggle;
   out.collection = left.collection;
   const short = kind === 'short';
-  const HH = short ? 58 : kind === 'portrait' ? 76 : 96;
-  const gap = short ? 8 : 10;
+  const HH = short ? 62 : kind === 'portrait' ? 76 : 112;
+  const gap = short ? 8 : 12;
   const g0 = GROUPS.find((g) => g.id === open);
   // On short (phone) screens the closed headings slim down while a group is open, and rows sit
   // closer, so the open group's rows fit without pushing the last heading off the screen.
-  const closedH = short && g0 ? 40 : HH;
+  const closedH = g0 ? (short ? 40 : kind === 'wide' ? 84 : HH) : HH;
   const rgap = short ? 4 : 6;
   const headH = (g: Group) => (g.id === open ? HH : closedH);
   // The open group's rows grow to fill whatever height is left (within limits).
   const base = g0 ? g0.ids.reduce((a, id) => a + (ROW_H[id] ?? 30), 0) : 1;
   const fixed = GROUPS.reduce((a, g) => a + headH(g), 0) + (GROUPS.length - 1) * gap + (g0 ? 12 + g0.ids.length * rgap : 0);
-  const grow = Math.max(1, Math.min(short ? 1.25 : 1.6, (col.bottom - col.top - fixed) / base));
+  const grow = Math.max(1, Math.min(short ? 1.3 : 1.75, (col.bottom - col.top - fixed) / base));
   const rowH = (id: RowId) => Math.floor((ROW_H[id] ?? 30) * grow);
   const heights = GROUPS.map((g) => headH(g) + (g.id === open ? 6 + g.ids.reduce((a, id) => a + rowH(id) + rgap, 0) + 6 : 0));
   const total = heights.reduce((a, b) => a + b, 0);
@@ -625,6 +627,7 @@ export class Menu {
       { id: 'leaderboard', label: 'Leaderboard', action: 'leaderboard' },
       { id: 'help', label: 'How to play', action: 'help' },
       { id: 'settings', label: 'Settings', action: 'settings' },
+      { id: 'install', label: 'Get the app', action: 'install' },
       { id: 'mobile', label: 'Mobile mode', value: this.mobileOn ? 'On' : 'Off', action: 'toggleMobile' },
       { id: 'careerToggle', label: this.career ? 'Free play' : 'Career mode', action: 'careerToggle' },
     ];
@@ -650,6 +653,8 @@ export class Menu {
 
   /** Road to Masters is open to this player (the moderator, while it's in development). */
   careerAllowed: () => boolean = () => false;
+  /** A word on the app for the Get the app row (installed, or how to get it). */
+  appInfo: () => string = () => '';
   /** The career at a glance (null without a career save). */
   careerInfo: () => { next: string; rung: number; total: number; level: number; points: number } | null = () => null;
   /** Career mode was on when the settings were saved (put back once the account says it's allowed). */
@@ -1723,6 +1728,7 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
       if (row.id === 'characters') {
         if (ex.newRewards) badge(ctx, theme, r.x + r.w - 70, mid + 1, `${ex.newRewards} NEW REWARD${ex.newRewards === 1 ? '' : 'S'}`);
       }
+      if (row.id === 'install') pxText(ctx, menu.appInfo(), r.x + r.w - 14, mid, 1, hint, 'right', r.w * 0.4);
       if (row.id === 'account') {
         const info = menu.accountInfo();
         if (info.alert) badge(ctx, theme, r.x + r.w - 60, mid + 1, `${info.alert} TO REVIEW`);
