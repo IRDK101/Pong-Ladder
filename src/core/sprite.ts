@@ -180,6 +180,8 @@ interface FaceMeta {
   head: [number, number][];
   headTop: number;
   wideEyes: boolean;
+  /** The paddle hand (grid pixels) and which way the paddle sticks out (1 = right). */
+  hand?: { x: number; y: number; side: number };
   /** Glasses, drawn at full size around the eyes. */
   glasses: 'square' | 'round' | null;
   /** The hair style and whether a hat is on (hairlines are refined at full size). */
@@ -193,7 +195,7 @@ interface FaceMeta {
  * The flat 16×24 drawing of a character from its parts (no shading or
  * outline yet), plus where its eyes are.
  */
-function composeFlat(raw: SpriteParts, facing: 'front' | 'back'): { flat: Sprite; meta: FaceMeta } {
+function composeFlat(raw: SpriteParts, facing: 'front' | 'back', withPaddle = true): { flat: Sprite; meta: FaceMeta } {
   const parts = normalizeParts(raw);
   const meta: FaceMeta = { eyes: [], colors: { skin: '', hair: '', shirt: '', pants: '' }, front: facing === 'front', rows: { eye: 0, chin: 0, torso: 0, belt: 0, legBot: 0 }, face: '', head: [], headTop: 0, wideEyes: false, glasses: null };
   const c = new Canvas();
@@ -904,10 +906,14 @@ function composeFlat(raw: SpriteParts, facing: 'front' | 'back'): { flat: Sprite
   const step = front ? 1 : -1;
   const face = front ? PADDLE_RED : PADDLE_BLACK;
   const py = armTop + 1;
-  for (let dx = 1; dx <= 3; dx++) c.rect(hand + dx * step, py, hand + dx * step, py + 2, face);
-  c.set(hand + 2 * step, py - 1, face);
-  c.set(hand + step, py + 3, PADDLE_WOOD);
-  c.set(hand + step * 3, py, shade(face, 1.35));
+  // Where the hand grips (grid pixels), for a paddle drawn separately in matches.
+  meta.hand = { x: hand + step * 0.5, y: py + 1.5, side: step };
+  if (withPaddle) {
+    for (let dx = 1; dx <= 3; dx++) c.rect(hand + dx * step, py, hand + dx * step, py + 2, face);
+    c.set(hand + 2 * step, py - 1, face);
+    c.set(hand + step, py + 3, PADDLE_WOOD);
+    c.set(hand + step * 3, py, shade(face, 1.35));
+  }
 
   // ---- Extras.
   switch (front ? acc : ['Headband', 'Chain', 'Wristband', 'Earring', 'Eye patch', 'Scarf', 'Lei', 'Backpack'].includes(acc) ? acc : 'None') {
@@ -1616,7 +1622,23 @@ function finishHigh(flat: Sprite, meta: FaceMeta): Sprite {
 /** A character from its parts at full size (32×48): what the game shows. */
 export function composeSprite(raw: SpriteParts, facing: 'front' | 'back' = 'front', itemId: string | null = null): Sprite {
   const { flat, meta } = composeFlat(raw, facing);
-  return finishHigh(withItem(flat, itemId), meta);
+  const out = finishHigh(withItem(flat, itemId), meta);
+  // For matches, where the paddle is its own sprite that swings: the same character without the
+  // drawn-in paddle, and where the hand is (in this sprite's pixels). Not enumerable, so it isn't
+  // saved or compared with the sprite.
+  let bare: Sprite | null = null;
+  Object.defineProperty(out, 'match', {
+    enumerable: false,
+    get: () => {
+      if (!bare) {
+        const b = composeFlat(raw, facing, false);
+        bare = finishHigh(withItem(b.flat, itemId), b.meta);
+      }
+      const k = out.w / SPRITE_W;
+      return { bare, hand: meta.hand ? { x: meta.hand.x * k, y: meta.hand.y * k, side: meta.hand.side } : null };
+    },
+  });
+  return out;
 }
 
 /** A character from its parts on the 16×24 drawing grid, shaded and outlined: the pixel editor's starting point. */
@@ -1658,6 +1680,12 @@ export function withItem(base: Sprite, itemId: string | null | undefined): Sprit
 }
 
 /** The sprite to show for a character: hand-drawn/uploaded pixels if present, else the parts; plus any equipped item. */
+/** A part-built sprite's match version: without its drawn-in paddle, and where its paddle hand is (null for hand-drawn sprites). */
+export function matchSprite(s: Sprite): { bare: Sprite; hand: { x: number; y: number; side: number } } | null {
+  const m = (s as Sprite & { match?: { bare: Sprite; hand: { x: number; y: number; side: number } | null } }).match;
+  return m && m.hand ? { bare: m.bare, hand: m.hand } : null;
+}
+
 export function characterSprite(sprite: { parts: SpriteParts; pixels: Sprite | null }, itemId: string | null = null): Sprite {
   // Hand-drawn or uploaded pixels are on the 16×24 grid: scaled up the same way as part-built ones.
   if (sprite.pixels) return epx(withItem(sprite.pixels, itemId));

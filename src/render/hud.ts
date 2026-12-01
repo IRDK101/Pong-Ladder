@@ -4,6 +4,7 @@ import type { Theme } from '../theme';
 import { drawPixelType, INK, pixelTypeWidth, pxText } from './pixelFont';
 import { pixelFrame } from './frame';
 import { drawTensionBar } from './tension';
+import { alphaOverPlayers } from './overlap';
 import { controlRects } from '../input/touch';
 import { allCpu, controllerOf, teamSpots } from '../config';
 import type { Cup, TeamId } from '../core/types';
@@ -236,7 +237,11 @@ function drawHud(ctx: CanvasRenderingContext2D, theme: Theme, v: View, game: Gam
     const bw = Math.max(200, Math.min(380, teams ? room : W - 2 * M));
     // Too narrow between the team panels: it drops below them.
     const by = teams && room < 220 ? M + TEAM_H + 8 : M;
+    // Over a player (mostly on phones), the bar fades so they stay visible.
+    ctx.save();
+    ctx.globalAlpha *= alphaOverPlayers(ctx, W / 2 - bw / 2, by, bw, 50);
     stripBottom = drawTensionBar(ctx, game, W / 2, by, bw);
+    ctx.restore();
     if (strip) {
       const chips: string[] = [];
       if (st.missCount) chips.push(`MISS ${st.missCount}/${game.cfg.serveTableMissLimit}`);
@@ -271,6 +276,7 @@ function drawHud(ctx: CanvasRenderingContext2D, theme: Theme, v: View, game: Gam
     const ny = stripBottom + 6;
     ctx.save();
     if (!penaltyHint) ctx.globalAlpha *= Math.min(1, (life - age) / 0.5, age / 0.12);
+    ctx.globalAlpha *= alphaOverPlayers(ctx, W / 2 - nw / 2, ny, nw, 24);
     pixelFrame(ctx, W / 2 - nw / 2, ny, nw, 24, { edge: penaltyHint ? c.penaltyCursor : 'rgba(92, 77, 40, 0.8)', fill: 'rgba(10, 9, 8, 0.78)', ink: c.ink });
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';

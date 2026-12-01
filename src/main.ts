@@ -227,7 +227,7 @@ function refreshSideCast(): void {
   const sig = list.map((c) => c.id + c.updatedAt).join('|');
   if (sig === sideCastSig) return;
   sideCastSig = sig;
-  setSideCast(list.map((c) => ({ front: characterSprite(c.sprite), back: c.sprite.pixels ? null : composeSprite(c.sprite.parts, 'back') })));
+  setSideCast(list.map((c) => ({ name: c.name, front: characterSprite(c.sprite) })));
 }
 refreshSideCast();
 account.onChange(() => {

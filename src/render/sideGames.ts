@@ -1,111 +1,91 @@
-// Life at the other tables in the basement: characters from the game play
-// their own matches on the side tables, in the menu's live backdrop and behind a
-// match. Each side table runs a looping game worked out from the clock alone
-// (no state to keep): two or four players, a ball crossing back and forth with a
-// bounce, hitters lunging as they swing, and every rally ending with the ball
-// dropping into a cup, which then disappears, until the table re-racks.
+// Life at the other tables in the basement: at each side table one of the
+// game's characters plays at the far end (the end you can see; their opponent
+// would be hidden by the table anyway). They move like the players in a match:
+// shuffling side to side after the ball, sinking into a ready crouch, snapping
+// into a lunge with their paddle at the hit, springing back, now and then
+// diving for a save or hopping after a sink. It is all worked out from the clock
+// (no state), so it costs nothing to keep. No character appears twice on
+// screen: side tables skip whoever is playing the match and each other.
 
 import type { Sprite } from '../core/character';
 import type { Vec3 } from '../core/physics';
 import type { GameConfig } from '../config';
-import { buildFormation } from '../core/formation';
-import { composeSprite, randomParts } from '../core/sprite';
+import { composeSprite, matchSprite, randomParts } from '../core/sprite';
 import type { Theme } from '../theme';
 import { project, type Camera } from './camera';
+import { drawHeldPaddle } from './paddle';
 import { disc } from './prims';
 
 type Xf = (p: Vec3) => Vec3;
 
-/** Who can play at the side tables: front and back views of characters. */
+/** Who can play at the side tables: a character's name (to keep everyone on screen different) and front view. */
 export interface SideCastMember {
+  name: string;
   front: Sprite;
-  back: Sprite | null;
 }
 let cast: SideCastMember[] = [];
 /** Use these characters at the side tables (the game's own characters); empty uses made-up people. */
 export function setSideCast(list: SideCastMember[]): void {
   cast = list.filter((m) => m.front && m.front.w > 0);
 }
+let busy = new Set<string>();
+/** Names already on screen (the match's players): the side tables pick others. */
+export function setSideBusy(names: string[]): void {
+  if (names.length === busy.size && names.every((n) => busy.has(n))) return;
+  busy = new Set(names);
+}
 let stand: SideCastMember[] | null = null;
 function standIns(): SideCastMember[] {
   if (stand) return stand;
   let seed = 4242;
   const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  stand = Array.from({ length: 10 }, () => {
-    const parts = randomParts(rng);
-    return { front: composeSprite(parts), back: composeSprite(parts, 'back') };
-  });
+  stand = Array.from({ length: 8 }, (_, i) => ({ name: `__extra${i}`, front: composeSprite(randomParts(rng)) }));
   return stand;
 }
 
 const PERSON_HEIGHT = 1.45;
-/** Seconds from one hit to the next. */
-const SHOT = 1.05;
-/** Cups a side loses before the table re-racks. */
-const LOSSES_PER_GAME = 5;
+/** One of their shots every CYCLE seconds (the opponent's shot is in between). */
+const CYCLE = 2.3;
 
-interface Rally {
-  start: number;
-  /** Shots in the rally; the last one is sunk. */
-  shots: number;
-  /** The side that serves (hits first): 0 = the low-x end, 1 = the high-x end. */
-  server: 0 | 1;
-  /** The cup the last shot sinks (on the side that didn't hit it). */
-  cupId: string;
-}
-interface Schedule {
-  rallies: Rally[];
-  length: number;
-  doubles: boolean;
-  people: number[];
+function hashOf(key: string): number {
+  let h = 7;
+  for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) % 9973;
+  return h;
 }
 
-const schedules = new Map<string, Schedule>();
-function schedule(key: string, cfg: GameConfig): Schedule {
-  let s = schedules.get(key);
-  if (s) return s;
-  let seed = 7;
-  for (const ch of key) seed = (seed * 31 + ch.charCodeAt(0)) % 2147483647;
-  const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const left: Record<0 | 1, string[]> = { 0: buildFormation(cfg, 'A').map((c) => c.id), 1: buildFormation(cfg, 'B').map((c) => c.id) };
-  const lost: Record<0 | 1, number> = { 0: 0, 1: 0 };
-  const rallies: Rally[] = [];
-  let t = 0.6;
-  let server: 0 | 1 = rng() < 0.5 ? 0 : 1;
-  while (lost[0] < LOSSES_PER_GAME && lost[1] < LOSSES_PER_GAME) {
-    const shots = 2 + Math.floor(rng() * 6);
-    // The last shot is hit by the server on odd counts, by the receiver on even ones; it sinks on the other side.
-    const lastHitter = (shots % 2 === 1 ? server : 1 - server) as 0 | 1;
-    const victim = (1 - lastHitter) as 0 | 1;
-    const pool = left[victim];
-    const cupId = pool.splice(Math.floor(rng() * pool.length), 1)[0];
-    lost[victim]++;
-    rallies.push({ start: t, shots, server, cupId });
-    t += shots * SHOT + 1.4;
-    server = victim;
+/** The pose at time t: like a match player's hitPose, plus a side shuffle and the odd dive or hop. */
+function poseAt(t: number, seed: number): { crouch: number; lunge: number; stretch: number; shift: number; hop: number; dir: number } {
+  const n = Math.floor(t / CYCLE);
+  const u = t - n * CYCLE;
+  // Per shot: which way the ball comes (left / right of them), and whether it's a dive or a celebration.
+  const r = Math.abs(Math.sin((n + 1) * 12.9898 + seed * 78.233) * 43758.5453) % 1;
+  const dir = r < 0.5 ? -1 : 1;
+  const dive = r > 0.86;
+  const cheer = r > 0.78 && r <= 0.86;
+  let crouch = 0;
+  let lunge = 0;
+  let stretch = 0;
+  let hop = 0;
+  // The shuffle: they slide toward where the ball will come, then drift back to the middle.
+  const reach = dive ? 0.42 : 0.22;
+  let shift = 0;
+  if (u < 0.9) shift = dir * reach * Math.sin((u / 0.9) * Math.PI * 0.5);
+  else if (u < 1.9) shift = dir * reach;
+  else shift = dir * reach * (1 - (u - 1.9) / (CYCLE - 1.9));
+  if (u >= 0.85 && u < 1.25) crouch = Math.sin(((u - 0.85) / 0.4) * Math.PI * 0.5);
+  else if (u >= 1.25 && u < 1.45) {
+    const k = (u - 1.25) / 0.2;
+    crouch = 1 - k;
+    lunge = Math.sin(k * Math.PI * 0.5) * (dive ? 1.6 : 1);
+    stretch = lunge;
+  } else if (u >= 1.45 && u < 1.95) {
+    const k = (u - 1.45) / 0.5;
+    // A springy recovery: overshoots a little back, then settles.
+    lunge = (dive ? 1.6 : 1) * Math.cos(k * Math.PI * 1.5) * (1 - k);
+    stretch = Math.max(0, lunge) * 0.5;
   }
-  const n = 10;
-  s = { rallies, length: t + 1.5, doubles: rng() < 0.5, people: [0, 1, 2, 3].map(() => Math.floor(rng() * n)) };
-  schedules.set(key, s);
-  return s;
-}
-
-/** Cups sunk so far at this side table (to leave out when drawing its rack). */
-export function sideGameSunk(key: string, cfg: GameConfig, time: number): Set<string> {
-  const s = schedule(key, cfg);
-  const t = (time + offsetOf(key)) % s.length;
-  const out = new Set<string>();
-  for (const r of s.rallies) if (t > r.start + r.shots * SHOT) out.add(`${teamOf(r, s)}:${r.cupId}`);
-  return out;
-}
-function teamOf(r: Rally, _s: Schedule): 'A' | 'B' {
-  const lastHitter = r.shots % 2 === 1 ? r.server : 1 - r.server;
-  return lastHitter === 0 ? 'B' : 'A';
-}
-function offsetOf(key: string): number {
-  let h = 0;
-  for (const ch of key) h = (h * 17 + ch.charCodeAt(0)) % 997;
-  return h * 0.37;
+  if (cheer && u >= 1.95) hop = Math.abs(Math.sin(((u - 1.95) / (CYCLE - 1.95)) * Math.PI * 2));
+  return { crouch, lunge, stretch, shift, hop, dir };
 }
 
 const bitmaps = new WeakMap<Sprite, HTMLCanvasElement>();
@@ -127,90 +107,50 @@ function bitmap(s: Sprite): HTMLCanvasElement {
 }
 
 /**
- * Draw one side table's players and ball. `part` 'far' draws the people at the end away from the
- * camera (call before the table), 'near' the rest and the ball (after the table).
+ * Draw the player at one side table (`slot`: this table's place among the side tables, so each picks
+ * a different character). Call it before drawing the table: they stand at its far end.
  */
-export function drawSideGame(b: CanvasRenderingContext2D, theme: Theme, cfg: GameConfig, cam: Camera, key: string, place: Xf, time: number, part: 'far' | 'near'): void {
-  const s = schedule(key, cfg);
-  const people = cast.length >= 2 ? cast : standIns();
+export function drawSideGame(b: CanvasRenderingContext2D, theme: Theme, cfg: GameConfig, cam: Camera, key: string, slot: number, place: Xf, time: number): void {
+  const pool = (cast.length ? cast : standIns()).filter((m) => !busy.has(m.name));
+  const people = pool.length ? pool : standIns();
+  const m = people[(hashOf(key) + slot) % people.length];
+  // Nobody twice: with a single spare character only the first side table gets a player.
+  if (slot > 0 && people.length < 2) return;
   const { length: L, width: W } = cfg.table;
   const floorZ = -cfg.physics.tableHeight;
-  const t = (time + offsetOf(key)) % s.length;
-  // The rally in play (or the pause after it).
-  const r = s.rallies.find((x) => t >= x.start && t < x.start + x.shots * SHOT + 1.4) ?? null;
-  const u = r ? (t - r.start) / SHOT : -1;
-  const shot = r && u >= 0 && u < r.shots ? Math.floor(u) : -1;
-  const hitter = shot >= 0 ? ((shot % 2 === 0 ? r!.server : 1 - r!.server) as 0 | 1) : -1;
-  const into = shot >= 0 ? u - shot : 0;
   const depthOf = (p: Vec3) => {
     const w = place(p);
     return (w.x - cam.eye.x) * cam.f.x + (w.y - cam.eye.y) * cam.f.y + (w.z - cam.eye.z) * cam.f.z;
   };
-  const center = depthOf({ x: L / 2, y: W / 2, z: 0 });
-  // Players: one or two at each end.
-  const spots: { end: 0 | 1; y: number; who: number }[] = [];
-  const ys = s.doubles ? [W * 0.22, W * 0.78] : [W / 2];
-  ys.forEach((y, k) => {
-    spots.push({ end: 0, y, who: s.people[k] });
-    spots.push({ end: 1, y, who: s.people[2 + k] });
-  });
-  for (const sp of spots) {
-    const feet = { x: sp.end === 0 ? -0.42 : L + 0.42, y: sp.y, z: floorZ };
-    const far = depthOf(feet) > center;
-    if ((part === 'far') !== far) continue;
-    const m = people[sp.who % people.length];
-    const sprite = far ? m.front : (m.back ?? m.front);
-    const wf = place(feet);
-    const base = project(cam, wf);
-    const head = project(cam, { ...wf, z: wf.z + PERSON_HEIGHT });
-    if (!base || !head) continue;
-    const hgt = base.y - head.y;
-    if (hgt < 3) continue;
-    disc(b, cam, { ...wf, z: wf.z + 0.002 }, 0.22, theme.room.personShadow, 12);
-    // The hitter lunges at the hit and springs back; everyone else bobs a little.
-    const swing = hitter === sp.end && into < 0.35 ? Math.sin((into / 0.35) * Math.PI) : 0;
-    const bob = Math.round(Math.sin(time * 3 + sp.who) * hgt * 0.01);
-    const w0 = (hgt * sprite.w) / sprite.h;
-    b.save();
-    b.imageSmoothingEnabled = false;
-    b.translate(Math.round(base.x), Math.round(base.y) + bob);
-    b.rotate((sp.end === 0 ? 1 : -1) * swing * 0.14 * (far ? 1 : -1));
-    b.scale(1 + swing * 0.05, 1 - swing * 0.04);
-    b.drawImage(bitmap(sprite), Math.round(-w0 / 2), Math.round(-hgt), Math.round(w0), Math.round(hgt));
-    b.restore();
+  // The far end, seen over the table.
+  const farHigh = depthOf({ x: L + 0.45, y: W / 2, z: floorZ }) > depthOf({ x: -0.45, y: W / 2, z: floorZ });
+  const pose = poseAt(time + hashOf(key) * 0.37, hashOf(key));
+  const feetLocal = { x: farHigh ? L + 0.45 : -0.45, y: W / 2 + pose.shift * (farHigh ? 1 : -1), z: floorZ };
+  const wf = place(feetLocal);
+  const base = project(cam, wf);
+  const head = project(cam, { ...wf, z: wf.z + PERSON_HEIGHT });
+  if (!base || !head) return;
+  const hgt = base.y - head.y;
+  if (hgt < 3) return;
+  disc(b, cam, { ...wf, z: wf.z + 0.002 }, 0.22, theme.room.personShadow, 12);
+  const ms = matchSprite(m.front);
+  const sprite = ms ? ms.bare : m.front;
+  // Which way their lunge goes on screen: toward the side the ball comes.
+  const side = project(cam, place({ ...feetLocal, y: feetLocal.y + 0.3 * pose.dir * (farHigh ? 1 : -1) }));
+  const dir = side ? Math.sign(side.x - base.x) || 1 : pose.dir;
+  const w0 = (hgt * sprite.w) / sprite.h;
+  const sy = 1 - 0.07 * pose.crouch + 0.06 * pose.stretch;
+  const sx = 1 + 0.06 * pose.crouch - 0.04 * pose.stretch + 0.05 * Math.max(0, pose.lunge);
+  b.save();
+  b.imageSmoothingEnabled = false;
+  b.translate(Math.round(base.x + dir * pose.lunge * hgt * 0.08), Math.round(base.y + pose.crouch * hgt * 0.02 - pose.hop * hgt * 0.12));
+  b.rotate(dir * pose.lunge * 0.11);
+  b.scale(sx, sy);
+  b.drawImage(bitmap(sprite), Math.round(-w0 / 2), Math.round(-hgt), Math.round(w0), Math.round(hgt));
+  if (ms) {
+    const unit = w0 / sprite.w;
+    const swing = 0.3 - 0.7 * pose.crouch + 1.3 * Math.max(0, pose.lunge) + pose.hop * 1.2;
+    drawHeldPaddle(b, -w0 / 2 + ms.hand.x * unit, -hgt + ms.hand.y * (hgt / sprite.h), unit, ms.hand.side, swing, false);
   }
-  if (part === 'far' || !r || shot < 0) return;
-  // The ball: from the hitter's end to the other, bouncing once on the far half; the last shot drops into a cup.
-  const from = hitter === 0 ? -0.1 : L + 0.1;
-  const last = shot === r.shots - 1;
-  let tx = hitter === 0 ? L + 0.1 : -0.1;
-  let ty = W / 2 + Math.sin(shot * 2.3 + r.start) * W * 0.25;
-  if (last) {
-    const team = teamOf(r, s);
-    const cup = buildFormation(cfg, team).find((c) => c.id === r.cupId);
-    if (cup) {
-      tx = cup.x;
-      ty = cup.y;
-    }
-  }
-  const fy = W / 2 + Math.sin((shot - 1) * 2.3 + r.start) * W * 0.25;
-  const x = from + (tx - from) * into;
-  const y = fy + (ty - fy) * into;
-  const bounceAt = 0.55;
-  let z: number;
-  if (last) z = 0.32 + (cfg.physics.cupHeight - 0.32) * into + Math.sin(into * Math.PI) * 0.35;
-  else if (into < bounceAt) {
-    const k = into / bounceAt;
-    z = 0.3 * (1 - k) + Math.sin(k * Math.PI) * 0.28;
-  } else {
-    const k = (into - bounceAt) / (1 - bounceAt);
-    z = 0.3 * k + Math.sin(k * Math.PI) * 0.32;
-  }
-  const p = project(cam, place({ x, y, z: z + cfg.physics.ballRadius }));
-  if (!p) return;
-  const rad = Math.max(1, cfg.physics.ballRadius * p.scale);
-  b.fillStyle = theme.colors.ballOutline;
-  b.fillRect(Math.round(p.x - rad) - 1, Math.round(p.y - rad) - 1, Math.round(rad * 2) + 2, Math.round(rad * 2) + 2);
-  b.fillStyle = theme.colors.ball;
-  b.fillRect(Math.round(p.x - rad), Math.round(p.y - rad), Math.round(rad * 2), Math.round(rad * 2));
+  b.restore();
 }

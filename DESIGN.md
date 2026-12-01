@@ -1584,3 +1584,36 @@ ball crossing with a bounce, hitters lunging, rallies of 2 to 7 shots each
 ending with a sink (that cup disappears), re-racking once a side has lost five.
 It's worked out from the clock alone (render/sideGames.ts), so it costs no
 state.
+
+## Version 2.24 — Players always visible, a clean timing circle, real paddles, livelier side tables
+
+**Players stay visible.** Every frame the renderer records where each player is
+on screen (render/overlap.ts). Name and turn tags, hit callouts, the flame bar
+and the referee's note fade to see-through wherever they overlap a player, so
+the characters always show (mostly on phones, where the bar and notes sit over
+the far players).
+
+**Timing circle.** Drawn crisp at full screen resolution right around the
+ball: a thin white target ring hugging the ball and a bold ring closing in on it
+(yellow early, green in the sweet spot with a soft green fill, red late), each
+with a dark edge. The pixel version with corner ticks is gone.
+
+**Ball trail.** Follows where the ball actually was over the last few frames,
+as one smooth streak tapering toward the tail (red off the table, the spin's
+color, or white when fast), instead of squares spaced along a guess.
+
+**Paddles.** The few paddle pixels baked into each character are gone in
+matches (menu portraits keep them): part-built characters carry a paddle-free
+copy and where their hand is (core/sprite.ts matchSprite). The paddle is its own
+sprite (render/paddle.ts): a handleless Dartmouth paddle, a round walnut blade
+with a dark rim, grain and the darker cut edge, held with the hand over its
+edge. It swings with the hit: cocked back in the ready crouch, swung forward and
+up through the lunge, resting tilted otherwise. From behind it shows its darker
+back.
+
+**Side tables.** One character per side table, at the far end (the one you can
+see), with no ball: they move like match players, shuffling toward where the
+ball would come, sinking into a ready crouch, lunging with the paddle, springing
+back, sometimes diving for a save or hopping after a sink. No character appears
+twice on screen: the side tables skip the match's players and each other. Their
+cups use the same cup art as the match table.

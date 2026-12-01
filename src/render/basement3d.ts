@@ -9,10 +9,11 @@ import { DESIGNS, paintDesign } from './designs';
 import { buildFormation } from '../core/formation';
 import type { Vec3 } from '../core/physics';
 import type { Theme } from '../theme';
-import { drawSideGame, sideGameSunk } from './sideGames';
+import { drawSideGame } from './sideGames';
+import { drawStyledCup } from './cups';
 import { BAR, BEAMS, BENCH, FIXTURES, FRIDGES, PILLARS, ROOM, ROW_Y, SOFFIT, STAGE, VENUE_ORDER, basementToWorld, tableToBasement, type Paint } from './basement';
 import { project, type Camera } from './camera';
-import { cylinder, disc, trashCan, floorSpecks, line, poly, screenEllipse, shadeHex, stripe, textBitmap, texturedTopFine, xbox, type Xf } from './prims';
+import { cylinder, disc, trashCan, floorSpecks, line, poly, shadeHex, stripe, textBitmap, texturedTopFine, xbox, type Xf } from './prims';
 
 /** Height where the black painted header band starts on the walls. */
 const HEADER_Z = 1.5;
@@ -246,6 +247,7 @@ export function drawBasement(b: CanvasRenderingContext2D, theme: Theme, cfg: Gam
   };
   const things: { d: number; draw: () => void }[] = [];
   for (const pl of PILLARS) things.push({ d: depth({ x: pl.x, y: pl.y, z: 0 }), draw: () => drawPillar(b, theme, cam, xf, pl, floorZ) });
+  let sideSlot = 0;
   for (const v of VENUE_ORDER) {
     if (v === venue) continue;
     const t = tableToBasement(cfg, v);
@@ -254,12 +256,12 @@ export function drawBasement(b: CanvasRenderingContext2D, theme: Theme, cfg: Gam
     // Characters play their own games at the other tables (render/sideGames.ts): the far players
     // go behind the table, the near ones and the ball in front of it.
     const now = performance.now() / 1000;
+    const slot = sideSlot++;
     things.push({
       d: depth(t({ x: L / 2, y: W / 2, z: 0 })),
       draw: () => {
-        drawSideGame(b, theme, cfg, cam, v, place, now, 'far');
-        drawTableAt(b, theme, cfg, cam, v, place, true, bg, sideGameSunk(v, cfg, now));
-        drawSideGame(b, theme, cfg, cam, v, place, now, 'near');
+        drawSideGame(b, theme, cfg, cam, v, slot, place, now);
+        drawTableAt(b, theme, cfg, cam, v, place, true, bg);
       },
     });
   }
@@ -623,37 +625,15 @@ export function drawTableAt(h: CanvasRenderingContext2D, theme: Theme, cfg: Game
   stripe(h, cam, { x: 0.04, y: W / 2 }, { x: L - 0.04, y: W / 2 }, 0.01, T.centerLine, place);
   stripe(h, cam, { x: L / 2, y: 0.04 }, { x: L / 2, y: W - 0.04 }, 0.01, T.centerLine, place);
   drawSki(h, theme, cfg, cam, venue, place);
-  if (scenery) for (const team of ['A', 'B'] as const) for (const c of buildFormation(cfg, team)) if (!sunk?.has(`${team}:${c.id}`)) drawSceneryCup(h, theme, cfg, cam, place({ x: c.x, y: c.y, z: 0 }));
-}
-
-/** A simple clear cup with water, for tables in the background. */
-function drawSceneryCup(h: CanvasRenderingContext2D, theme: Theme, cfg: GameConfig, cam: Camera, at: Vec3): void {
-  const C = theme.cup;
-  const r = cfg.cups.diameter / 2;
-  const H = cfg.physics.cupHeight;
-  const top = screenEllipse(cam, { ...at, z: H }, r);
-  const bot = screenEllipse(cam, at, r * 0.72);
-  const wat = screenEllipse(cam, { ...at, z: H * 0.6 }, r * 0.85);
-  if (!top || !bot || !wat) return;
-  h.fillStyle = C.water;
-  h.beginPath();
-  h.moveTo(wat.x - wat.rx, wat.y);
-  h.lineTo(bot.x - bot.rx, bot.y);
-  h.lineTo(bot.x + bot.rx, bot.y);
-  h.lineTo(wat.x + wat.rx, wat.y);
-  h.fill();
-  h.fillStyle = C.glass;
-  h.beginPath();
-  h.moveTo(top.x - top.rx, top.y);
-  h.lineTo(bot.x - bot.rx, bot.y);
-  h.lineTo(bot.x + bot.rx, bot.y);
-  h.lineTo(top.x + top.rx, top.y);
-  h.fill();
-  h.strokeStyle = C.rim;
-  h.lineWidth = 1;
-  h.beginPath();
-  h.ellipse(top.x, top.y, Math.max(0.5, top.rx), Math.max(0.5, top.ry), 0, 0, Math.PI * 2);
-  h.stroke();
+  // The other tables' racks in the same cup look as the match (far to near, so nearer cups cover farther ones).
+  if (scenery) {
+    const cups = (['A', 'B'] as const)
+      .flatMap((team) => buildFormation(cfg, team))
+      .filter((c) => !sunk?.has(`${c.team}:${c.id}`))
+      .map((c) => place({ x: c.x, y: c.y, z: 0 }))
+      .sort((p, q) => Math.hypot(q.x - cam.eye.x, q.y - cam.eye.y) - Math.hypot(p.x - cam.eye.x, p.y - cam.eye.y));
+    for (const at of cups) drawStyledCup(h, theme, cfg, cam, { x: at.x, y: at.y, state: 'full' });
+  }
 }
 
 /**
