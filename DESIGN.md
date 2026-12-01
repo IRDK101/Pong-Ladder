@@ -1617,3 +1617,47 @@ ball would come, sinking into a ready crouch, lunging with the paddle, springing
 back, sometimes diving for a save or hopping after a sink. No character appears
 twice on screen: the side tables skip the match's players and each other. Their
 cups use the same cup art as the match table.
+
+## Version 2.25 — App updates, Ranked Elo, the career tutorial, a Moon crater
+
+**The installed app updates itself.** Phones keep an installed web app
+suspended, so reopening it showed the page that was already loaded. Now the app
+asks the website which build is current whenever it comes back on screen (and
+every five minutes); if there's a newer one it reloads on the home screen (or,
+mid-match, says an update is ready and installs it back on the home screen).
+The service worker also fetches pages with no HTTP caching at all.
+
+**Timing rings** are pixel art again (traced on the pixel grid, ink-edged, a
+green dither in the sweet spot) without the corner ticks.
+
+**Paddles** sit in the hand (the bottom of the arm, where the old grip point at
+the shoulder put them near the elbow) and are about a real paddle's size: a 7×7
+walnut blade with a rim, grain and the cut edge.
+
+**Home screen.** The group buttons are wider and taller with chunky ink drop
+shadows, a banded block of the group's color, a bevel, twinkling pixel dots,
+bigger icons (5×) and titles (6×). The Get the app badge is a round pink pixel
+disc beside "PONG" (a pixel phone and APP), breathing with a soft glow and a
+ripple every three seconds instead of flashing.
+
+**Ranked Elo.** A challenger can set Ranked: Yes in the terms. A Ranked match
+moves both players' Elo ratings (start 1000, K 32; each updates their own from
+the other's rating at the start, which lobby cards now carry). Leaving a Ranked
+match part way is a loss; the player who stays gets the win. Ratings, wins and
+losses are on the public profile card (progress/ranked.ts). The leaderboard
+opens on Rating (players with Ranked matches, best first, with W–L) and has an
+XP tab. The lobby list shows ratings.
+
+**Career tutorial.** A new career's first Next match offers a practice match
+against Coach: Relaxed speed, shrub (7 cups), Noob CPU, and a Coach box low on
+screen with the tip for the moment (serving, aiming, timing a hit, saving a
+cup, spin, the flame bar, penalties). "Skip to the ladder" on the offer, or
+"Skip the tutorial" on the pause card, opens the ladder straight away. Finishing
+it gives 40 career XP. Careers that already played a match count as done.
+
+**Moon.** The base clutter is gone (dome, rover and its tracks, floodlight masts
+and pool, cooler, gas tanks): the surface, horizon, sky and Earth are the
+focus, with a flag near the table and the lander far off. A second Moon spot,
+"In a crater", sets the table on a crater's dark floor with the walls rising all
+round (sunlit on the sun's side, in deep shadow on the other) and the sky and
+Earth still over the rim. Works online too (Setting: Moon · in a crater).

@@ -435,6 +435,7 @@ function drawScene(b: CanvasRenderingContext2D, h: CanvasRenderingContext2D, f: 
   for (const it of items) it.draw();
   // The crosshair hides under the cups once it's among them: a beacon over the cups shows where it is.
   for (const team of ['A', 'B'] as TeamId[]) if (ui && showsAim(game, vp, team)) drawAimBeacon(h, theme, game, ch, team);
+  if (ui) drawTimingRings(h, theme, game, ch);
   drawCupFx(h, theme, game, ch);
   drawCelebrations3D(h, theme, game, ch);
 
@@ -508,17 +509,6 @@ function drawPerson(b: CanvasRenderingContext2D, theme: Theme, game: Game, cam: 
     const gy = -hgt + ms.hand.y * (hgt / raw.h);
     const swing = 0.3 - 0.7 * pose.crouch + 1.3 * Math.max(0, pose.lunge) + 0.05 * Math.sin(game.time * 2 + p.side.length);
     drawHeldPaddle(b, gx, gy, unit, ms.hand.side, swing, fromBehind);
-    // The hand gripping the blade's edge, in the character's own color there (their skin).
-    const hx = Math.floor(ms.hand.x);
-    const hy = Math.floor(ms.hand.y);
-    const skin = raw.pixels[hy * raw.w + hx] || raw.pixels[hy * raw.w + hx - ms.hand.side] || '';
-    if (skin) {
-      const u2 = Math.max(1, Math.round(unit * 2));
-      b.fillStyle = theme.colors.ballOutline;
-      b.fillRect(Math.round(gx - u2 / 2) - 1, Math.round(gy - u2 / 2) - 1, u2 + 2, u2 + 2);
-      b.fillStyle = skin;
-      b.fillRect(Math.round(gx - u2 / 2), Math.round(gy - u2 / 2), u2, u2);
-    }
   }
   b.restore();
   b.globalAlpha = 1;
@@ -576,49 +566,39 @@ function tri(b: CanvasRenderingContext2D, x: number, y: number, s: number): void
 }
 
 /**
- * The timing cue, drawn crisp at full screen resolution around the ball: a thin white target ring
- * hugging the ball, and a bold ring closing in on it (yellow while early, green in the sweet spot,
- * red once late), each with a dark edge so it reads on anything. Swing as they meet.
+ * The timing cue as pixel art around the ball, traced on the pixel grid like the other match
+ * graphics: a white target ring hugging the ball and a bold ring closing in on it (yellow while
+ * early, green in the sweet spot, red once late), each with an ink edge. In the sweet spot the
+ * target fills with a flickering green dither. Swing as they meet.
  */
-function drawTimingCircle(ctx: CanvasRenderingContext2D, theme: Theme, game: Game, vp: Viewport, k: number): void {
+function drawTimingRings(b: CanvasRenderingContext2D, theme: Theme, game: Game, cam: Camera): void {
   const pos = game.ball.pos;
-  const c = project(vp.cam, { ...pos, z: pos.z + game.cfg.physics.ballRadius });
+  const c = project(cam, { ...pos, z: pos.z + game.cfg.physics.ballRadius });
   if (!c) return;
-  const x = vp.x + c.x * k;
-  const y = vp.y + c.y * k;
-  const ballR = game.cfg.physics.ballRadius * c.scale * k;
-  const ring = (r: number, col: string, w: number) => {
-    ctx.beginPath();
-    ctx.arc(x, y, Math.max(1, r), 0, Math.PI * 2);
-    ctx.lineWidth = w + 3;
-    ctx.strokeStyle = 'rgba(10, 8, 6, 0.85)';
-    ctx.stroke();
-    ctx.lineWidth = w;
-    ctx.strokeStyle = col;
-    ctx.stroke();
-  };
+  const cx = Math.round(c.x) + 0.5;
+  const cy = Math.round(c.y) + 0.5;
+  const ink = theme.colors.ballOutline;
   for (const team of ['A', 'B'] as TeamId[]) {
     const cue = game.timingCue(team);
     if (!cue) continue;
     const { offset, window: w } = cue;
     if (offset > w) continue;
-    const target = Math.max(9, ballR + 6);
+    const target = Math.max(5, game.cfg.physics.ballRadius * c.scale + 4);
     const early = Math.min(1, Math.max(0, -offset) / (w * 2.5));
     const late = Math.max(0, offset) / w;
-    const radius = Math.max(3, target + early * 34 - late * (target - 3));
+    const radius = Math.max(2, target + early * 18 - late * (target - 2));
     const sweet = Math.abs(offset) <= w * 0.25;
     const col = sweet ? theme.colors.good : offset > 0 ? theme.colors.bad : theme.colors.activeRing;
-    ctx.save();
-    // In the sweet spot the target fills with a soft glow of green.
     if (sweet) {
-      ctx.fillStyle = 'rgba(80, 220, 110, 0.28)';
-      ctx.beginPath();
-      ctx.arc(x, y, target, 0, Math.PI * 2);
-      ctx.fill();
+      const a0 = b.globalAlpha;
+      b.globalAlpha = a0 * 0.55;
+      pixelDither(b, cx, cy, target - 1, target - 1, theme.colors.good, Math.floor(game.time * 30) % 2);
+      b.globalAlpha = a0;
     }
-    ring(target, '#ffffff', 1.5);
-    ring(radius, col, 3);
-    ctx.restore();
+    pixelRing(b, cx, cy, target + 1, target + 1, 3, ink);
+    pixelRing(b, cx, cy, target, target, 1, '#ffffff');
+    pixelRing(b, cx, cy, radius + 1, radius + 1, 4, ink);
+    pixelRing(b, cx, cy, radius, radius, 2, col);
   }
 }
 
@@ -1089,7 +1069,6 @@ function drawLabels(ctx: CanvasRenderingContext2D, theme: Theme, game: Game, vp:
     ctx.drawImage(img, cx - Math.round((img.width * S) / 2), cy - Math.round((img.height * S) / 2), img.width * S, img.height * S);
     ctx.restore();
   }
-  drawTimingCircle(ctx, theme, game, vp, k);
   // Timing feedback ("Perfect", "Late"...) popping up over the hitter.
   const fb = game.feedback;
   if (fb && game.time - fb.time < FEEDBACK_LIFE) {

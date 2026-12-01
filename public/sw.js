@@ -3,7 +3,7 @@
 // arrive straight away) and from the cache when offline; the built files have
 // content hashes in their names, so those are served from the cache once fetched.
 // Only this site's own files are cached: sign-in and online play always go to the network.
-const CACHE = 'pong-z-v1';
+const CACHE = 'pong-z-v2';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -31,8 +31,9 @@ self.addEventListener('fetch', (e) => {
   const page = req.mode === 'navigate' || url.pathname.endsWith('/') || url.pathname.endsWith('.html');
   if (page) {
     // Network first: the newest version when online, the saved one offline.
+    // Always the network's copy when online (never the browser's HTTP cache), so updates show at once.
     e.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-store' })
         .then((res) => {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(req, copy));

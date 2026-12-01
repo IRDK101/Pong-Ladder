@@ -102,6 +102,10 @@ export interface GameConfig {
   moon?: boolean;
   /** A Road to Masters match: which ladder opponent it's against. */
   career?: { rung: number; opp: string; height: number };
+  /** The career's tutorial match: slow, with the coach's tips on screen. */
+  tutorial?: boolean;
+  /** On the Moon: where the table stands (the landing site, or down in a crater). */
+  moonSpot?: 'landing' | 'crater';
   /** Camera: behind Team A, or split screen (each team's own view). */
   view: 'behindA' | 'split';
   /** Behind-the-shoulders camera placement (meters, relative to the table). */

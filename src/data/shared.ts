@@ -10,6 +10,7 @@
 //                          their own; only the owner reads them all (and sets the status).
 //   data/users/<uid>/progress   PlayerProgress: private per player.
 
+import { eloAfter, isRanked, rankedOf, type RankedRecord } from '../progress/ranked';
 import type { CareerSave } from '../progress/career';
 import type { GameConfig } from '../config';
 import { validateCharacter, type Character, type Cosmetics } from '../core/character';
@@ -82,6 +83,10 @@ export interface PublicProfile {
   char?: PackedChar | null;
   /** The name before the player last changed it (shown to the moderator). */
   renamedFrom?: string;
+  /** Ranked online matches: Elo rating, wins and losses (progress/elo.ts). */
+  elo?: number;
+  rankedW?: number;
+  rankedL?: number;
 }
 
 /** The moderator's decision on a profile (approvals/<uid>). */
@@ -571,6 +576,36 @@ export class Account {
     const next = { ...card, xp, level, updatedAt: new Date().toISOString() };
     this.profiles.set(this.uid, next);
     this.writeProfile(this.uid, next);
+  }
+
+  /** This player's Ranked record (a new player's when they have none). */
+  get ranked(): RankedRecord {
+    return rankedOf(this.myProfile);
+  }
+
+  /**
+   * A Ranked online match ended: move this player's rating against the opponent's (their rating at
+   * the start) and count the win or loss. Null when the player can't earn (no approved profile).
+   */
+  recordRanked(won: boolean, oppElo: number): { elo: number; delta: number } | null {
+    if (!this.canProgress || !this.uid || !this.db) return null;
+    const card = this.myProfile;
+    if (!card) return null;
+    const r = rankedOf(card);
+    const elo = eloAfter(r.elo, oppElo, won);
+    const next: PublicProfile = { ...card, elo, rankedW: r.wins + (won ? 1 : 0), rankedL: r.losses + (won ? 0 : 1), updatedAt: new Date().toISOString() };
+    this.profiles.set(this.uid, next);
+    this.writeProfile(this.uid, next);
+    this.changed();
+    return { elo, delta: elo - r.elo };
+  }
+
+  /** The rating board: players with Ranked matches, best rating first. */
+  ratingBoard(): { uid: string; card: PublicProfile; rank: RankedRecord }[] {
+    return this.leaderboard()
+      .filter(({ card }) => isRanked(card))
+      .map(({ uid, card }) => ({ uid, card, rank: rankedOf(card) }))
+      .sort((a, b) => b.rank.elo - a.rank.elo || b.rank.wins - a.rank.wins || a.card.name.localeCompare(b.card.name));
   }
 
   /** The moderator's own card is made (and approved) automatically. */

@@ -23,13 +23,15 @@ export interface OnlineStart {
   theirs: Character;
   settings: MatchSettings;
   otherName: string;
+  /** The opponent's Ranked rating when the match started. */
+  otherElo: number;
 }
 
 export function settingsLine(s: MatchSettings): string {
   const t = DESIGNS[s.design as TableDesign]?.name ?? 'Table';
-  const v = s.venue === 'moon' ? 'Moon' : `Zetement, ${(VENUES[s.venue as Venue]?.spot ?? '').toLowerCase()}`;
+  const v = s.venue === 'moon' ? 'Moon' : s.venue === 'moonCrater' ? 'Moon, in a crater' : `Zetement, ${(VENUES[s.venue as Venue]?.spot ?? '').toLowerCase()}`;
   const speed = `${levelOf(s.speed)} speed`;
-  return `${t} · ${v} · ${s.formation === 'tree' ? 'tree (11 cups)' : 'shrub (7 cups)'} · ${speed}${s.ski ? ' · ski collision' : ''}`;
+  return `${s.ranked ? 'RANKED · ' : ''}${t} · ${v} · ${s.formation === 'tree' ? 'tree (11 cups)' : 'shrub (7 cups)'} · ${speed}${s.ski ? ' · ski collision' : ''}`;
 }
 
 export class OnlineScreen {
@@ -42,7 +44,7 @@ export class OnlineScreen {
     private overlay: Overlay,
     private deps: {
       /** Who this player is and who they play as. */
-      me: () => { name: string; level: number; style: NameStyle; char: Character | null };
+      me: () => { name: string; level: number; style: NameStyle; char: Character | null; elo: number };
       settings: () => MatchSettings;
       /** Characters this player may pick (for the setup screen). */
       characters: () => Character[];
@@ -84,7 +86,7 @@ export class OnlineScreen {
     if (this.lobby.me) return;
     const me = this.deps.me();
     this.lastSig = '';
-    this.lobby.open({ name: me.name, level: me.level, style: me.style, char: me.char ? packChar(me.char) : null });
+    this.lobby.open({ name: me.name, level: me.level, elo: me.elo, style: me.style, char: me.char ? packChar(me.char) : null });
   }
 
   async open(): Promise<void> {
@@ -101,8 +103,8 @@ export class OnlineScreen {
     const me = this.deps.me();
     const char = me.char ? packChar(me.char) : null;
     const cur = this.lobby.me;
-    if (cur.name === me.name && cur.level === me.level && JSON.stringify(cur.style) === JSON.stringify(me.style) && JSON.stringify(cur.char) === JSON.stringify(char)) return;
-    this.lobby.update({ name: me.name, level: me.level, style: me.style, char });
+    if (cur.name === me.name && cur.level === me.level && cur.elo === me.elo && JSON.stringify(cur.style) === JSON.stringify(me.style) && JSON.stringify(cur.char) === JSON.stringify(char)) return;
+    this.lobby.update({ name: me.name, level: me.level, elo: me.elo, style: me.style, char });
   }
 
   /** Back to the menu from this screen: the player stays in the lobby. */
@@ -233,7 +235,7 @@ export class OnlineScreen {
     lb.update({ status: 'playing', invite: null, ...(role === 'guest' ? { answer: { to: other.peer, id, ok: true }, char: packChar(mine) } : { answer: null, ...(own ? {} : { char: null }) }) });
     this.chosen = mine;
     this.starting = false;
-    this.deps.start({ role, room, mid: id, otherPeer: other.peer, mine, theirs, settings, otherName: other.card.name });
+    this.deps.start({ role, room, mid: id, otherPeer: other.peer, mine, theirs, settings, otherName: other.card.name, otherElo: other.card.elo ?? 1000 });
   }
 
   // ------------------------------------------------------------ the challenge screens
@@ -366,9 +368,10 @@ export class OnlineScreen {
           'div',
           { class: 'col', style: 'gap:6px;flex:1;min-width:0' },
           term('Table', send ? select('Table', t.design, DESIGN_ORDER.map((d) => [d, DESIGNS[d].name, this.deps.tableLocked(d)]), (v) => setTerms({ design: v })) : tableName),
-          term('Setting', send ? select('Setting', t.venue, [...VENUE_ORDER.map((v): [string, string] => [v, `Zetement · ${VENUES[v].spot}`]), ['moon', 'Moon · low gravity']], (v) => setTerms({ venue: v })) : t.venue === 'moon' ? 'Moon · low gravity' : `Zetement · ${VENUES[t.venue as Venue]?.spot ?? t.venue}`),
+          term('Setting', send ? select('Setting', t.venue, [...VENUE_ORDER.map((v): [string, string] => [v, `Zetement · ${VENUES[v].spot}`]), ['moon', 'Moon · landing site'], ['moonCrater', 'Moon · in a crater']], (v) => setTerms({ venue: v })) : t.venue === 'moon' ? 'Moon · landing site' : t.venue === 'moonCrater' ? 'Moon · in a crater' : `Zetement · ${VENUES[t.venue as Venue]?.spot ?? t.venue}`),
           term('Cups', send ? select('Cups', t.formation, [['tree', cups('tree')], ['shrub', cups('shrub')]], (v) => setTerms({ formation: v as 'tree' | 'shrub' })) : cups(t.formation)),
           term('Ski collision', send ? select('Ski collision', t.ski ? 'on' : 'off', [['off', 'Off'], ['on', 'On']], (v) => setTerms({ ski: v === 'on' })) : t.ski ? 'On' : 'Off'),
+          term('Ranked', send ? select('Ranked', t.ranked ? 'on' : 'off', [['off', 'No · just for fun'], ['on', 'Yes · counts for Elo']], (v) => setTerms({ ranked: v === 'on' })) : t.ranked ? 'Yes · counts for Elo' : 'No · just for fun'),
           term('Speed', speed),
         ),
       ),
@@ -460,7 +463,7 @@ export class OnlineScreen {
           return h(
             'div',
             { class: 'box lobby-row' },
-            h('div', { class: 'row' }, c ? spriteImage(characterSprite(c.sprite, c.cosmetics.spriteItem ?? null), 2) : null, h('div', {}, styledName(p.card.name, p.card.style), h('p', { class: 'dim', style: 'font-size:12px' }, `Level ${p.card.level}${c ? ` · ${c.name}` : ''} · ${p.card.status === 'playing' ? 'in a match' : 'in the lobby'}`))),
+            h('div', { class: 'row' }, c ? spriteImage(characterSprite(c.sprite, c.cosmetics.spriteItem ?? null), 2) : null, h('div', {}, styledName(p.card.name, p.card.style), h('p', { class: 'dim', style: 'font-size:12px' }, `Level ${p.card.level} · rating ${p.card.elo ?? 1000}${c ? ` · ${c.name}` : ''} · ${p.card.status === 'playing' ? 'in a match' : 'in the lobby'}`))),
             waiting
               ? h('div', { class: 'row' }, h('span', { class: 'dim' }, 'Waiting…'), h('button', { onclick: () => (lb.update({ invite: null }), (this.note = 'Challenge cancelled.'), this.render()) }, 'Cancel'))
               : h('button', { class: 'primary', disabled: p.card.status === 'playing' || !!myInv || !me.char, onclick: () => this.challenge(p) }, 'Challenge'),

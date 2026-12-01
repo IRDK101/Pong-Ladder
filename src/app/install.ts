@@ -133,3 +133,42 @@ export function showInstall(overlay: Overlay, back: () => void): void {
   };
   render();
 }
+
+/**
+ * Updates for the installed app. Phones keep an installed app suspended, so reopening it shows the
+ * page that was already loaded, however old. Whenever the app comes back on screen (and every few
+ * minutes) this asks the website which build is current; if it's newer than the one running,
+ * `onUpdate` is called (the game reloads at once on the menu, or offers an update button).
+ */
+export function watchForUpdates(onUpdate: () => void): void {
+  if (!installable()) return;
+  const running = (document.querySelector('script[type="module"][src]') as HTMLScriptElement | null)?.src.match(/index-[\w-]+\.js/)?.[0];
+  if (!running) return;
+  let told = false;
+  let busy = false;
+  const check = async () => {
+    if (told || busy || document.visibilityState !== 'visible' || !navigator.onLine) return;
+    busy = true;
+    try {
+      const html = await (await fetch(`./?v=${Date.now()}`, { cache: 'no-store' })).text();
+      const live = html.match(/index-[\w-]+\.js/)?.[0];
+      if (live && live !== running) {
+        told = true;
+        onUpdate();
+      }
+    } catch {
+      /* offline or the site is down: try again later */
+    } finally {
+      busy = false;
+    }
+  };
+  document.addEventListener('visibilitychange', () => void check());
+  window.addEventListener('focus', () => void check());
+  setInterval(() => void check(), 5 * 60_000);
+  setTimeout(() => void check(), 4000);
+}
+
+/** Load the new version (the service worker hands over the fresh page). */
+export function applyUpdate(): void {
+  location.reload();
+}

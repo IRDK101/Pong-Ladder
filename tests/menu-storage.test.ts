@@ -206,10 +206,12 @@ describe('pre-game menu', () => {
     m.setSettingSpot(2);
     expect(m.config()).toMatchObject({ venue: 'chain', moon: false });
     m.setOption('setting', 1);
-    expect(m.settingSpots()).toEqual(['Landing site']);
+    expect(m.settingSpots()).toEqual(['Landing site', 'In a crater']);
     expect(m.settingSpot()).toBe(0);
-    expect(m.config()).toMatchObject({ moon: true, venue: 'saints' });
+    expect(m.config()).toMatchObject({ moon: true, venue: 'saints', moonSpot: 'landing' });
     expect(m.config().physics.gravity).toBeCloseTo(1.62);
+    m.setSettingSpot(1);
+    expect(m.config()).toMatchObject({ moon: true, moonSpot: 'crater' });
     // Back to Zetement: the first basement spot again (the moon's spot isn't a basement one).
     m.setOption('setting', 0);
     expect(m.config().moon).toBe(false);

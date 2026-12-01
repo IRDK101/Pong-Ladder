@@ -113,7 +113,7 @@ const partner = (cfg: GameConfig) => {
  */
 export const SETTINGS: { name: string; blurb: string; spots: string[] }[] = [
   { name: 'Zetement', blurb: 'The basement', spots: VENUE_ORDER.map((v) => VENUES[v].spot) },
-  { name: 'Moon', blurb: 'Low gravity · spacesuits', spots: ['Landing site'] },
+  { name: 'Moon', blurb: 'Low gravity · spacesuits', spots: ['Landing site', 'In a crater'] },
 ];
 /** Which setting each Spot value belongs to (parallel to the Spot choice's values). */
 const SPOT_SETTING = SETTINGS.flatMap((st, i) => st.spots.map(() => i));
@@ -149,7 +149,7 @@ const CHOICES: (Choice & { id: OptionId })[] = [
   { id: 'view', label: 'View', values: [{ label: 'Behind Team A', apply: set('view', 'behindA') }, { label: 'Split screen', apply: set('view', 'split') }] },
   { id: 'table', label: 'Table', values: DESIGN_ORDER.map((d) => ({ label: DESIGNS[d].name, apply: set('design', d) })) },
   { id: 'setting', label: 'Setting', values: [{ label: 'Zetement', apply: (cfg: GameConfig) => applyMoon(cfg, false) }, { label: 'Moon', apply: (cfg: GameConfig) => applyMoon(cfg, true) }] },
-  { id: 'spot', label: 'Spot', values: [...VENUE_ORDER.map((v) => ({ label: VENUES[v].spot, apply: set('venue', v) })), { label: 'Landing site', apply: set('venue', 'saints') }] },
+  { id: 'spot', label: 'Spot', values: [...VENUE_ORDER.map((v) => ({ label: VENUES[v].spot, apply: set('venue', v) })), { label: 'Landing site', apply: (cfg: GameConfig) => ((cfg.venue = 'saints'), (cfg.moonSpot = 'landing')) }, { label: 'In a crater', apply: (cfg: GameConfig) => ((cfg.venue = 'saints'), (cfg.moonSpot = 'crater')) }] },
   { id: 'formation', label: 'Cups', values: [{ label: 'Tree · 11', apply: set('formation', 'tree') }, { label: 'Shrub · 7', apply: set('formation', 'shrub') }] },
   { id: 'match', label: 'Match', values: [{ label: 'Single game', apply: set('matchFormat', 'single') }, { label: 'Best of 3', apply: set('matchFormat', 'bestOf3') }] },
   { id: 'speed', label: 'Speed', values: SPEED_STEPS.map((l) => ({ label: l.label, apply: speed(l.timeScale, l.window) })), start: SPEED_MID },
@@ -245,8 +245,9 @@ function leftStack(kind: MenuKind, car: boolean, app = appCardShown): { title: B
   const titleH = LOGO_H * scale + (car ? (short ? 34 : 44) : 0);
   const toggleH = short ? 40 : 70;
   const collH = short ? 38 : 104;
-  const appH = app ? (short ? 30 : 46) : 0;
-  const gaps = app ? 3 : 2;
+  // (The Get the app badge is a circle beside the title, not part of this stack.)
+  const appH = 0;
+  const gaps = 2;
   // A close-knit block (gaps kept small), centered on the same height as the groups on the right.
   const free = col.bottom - col.top - titleH - toggleH - collH - appH;
   const gap = Math.max(8, Math.min(short ? 14 : 26, free / (gaps + 2)));
@@ -257,9 +258,10 @@ function leftStack(kind: MenuKind, car: boolean, app = appCardShown): { title: B
   y += toggleH + gap;
   const collection = { x, y, w, h: collH };
   y += collH + gap;
-  // The Get the app card: smaller, under the Collection card.
-  const aw = Math.round(w * 0.7);
-  return { title, scale, toggle, collection, app: { x: x + Math.round((w - aw) / 2), y, w: aw, h: appH } };
+  // The Get the app badge: a circle in the empty space right of "PONG", on the title's first line.
+  const d = short ? 70 : 92;
+  void app;
+  return { title, scale, toggle, collection, app: { x: x + w - d - (short ? 6 : 10), y: title.y + (short ? 8 : 14), w: d, h: d } };
 }
 
 /** Where everything sits for a layout, with `open` expanded. Rows of closed groups have no box. */
@@ -267,7 +269,7 @@ function layoutFor(kind: MenuKind, open: GroupId | null): Partial<Record<RowId, 
   const out: Partial<Record<RowId, Box>> = {};
   // The groups fill their column top to bottom: tall headings, bigger rows, and whatever room is
   // left shared out evenly between the groups.
-  const col = kind === 'portrait' ? { x: PX, w: PW, top: 432, bottom: 975 } : kind === 'short' ? { x: 566, w: 548, top: 6, bottom: 432 } : { x: 562, w: 552, top: 10, bottom: 652 };
+  const col = kind === 'portrait' ? { x: PX, w: PW, top: 432, bottom: 975 } : kind === 'short' ? { x: 556, w: 562, top: 6, bottom: 430 } : { x: 548, w: 568, top: 8, bottom: 650 };
   // Career mode adds the gold subtitle under the title, so the left block sits a little higher then.
   const car = GROUPS === CAREER_GROUPS;
   const left = leftStack(kind, car);
@@ -275,7 +277,7 @@ function layoutFor(kind: MenuKind, open: GroupId | null): Partial<Record<RowId, 
   out.collection = left.collection;
   out.install = left.app;
   const short = kind === 'short';
-  const HH = short ? 62 : kind === 'portrait' ? 76 : 112;
+  const HH = short ? 66 : kind === 'portrait' ? 80 : 122;
   const gap = short ? 8 : 12;
   const g0 = GROUPS.find((g) => g.id === open);
   // On short (phone) screens the closed headings slim down while a group is open, and rows sit
@@ -1314,14 +1316,34 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
     ctx.save();
     ctx.globalAlpha = e;
     ctx.translate((1 - e) * 24, 0);
-    pixelFrame(ctx, hb.x, hb.y, hb.w, bottom - hb.y + 4, { edge: isOpen ? look.color : shadeHex(look.color, 0.55), fill: m.panel, accent: look.color, ink: c.ink });
-    // A thick colored band down the left edge, and a tinted heading strip.
+    // A chunky ink drop shadow, like an arcade button standing off the screen.
+    const sh = short ? 4 : 7;
+    ctx.fillStyle = 'rgba(8, 5, 3, 0.7)';
+    ctx.fillRect(hb.x + sh, hb.y + sh, hb.w, bottom - hb.y + 4);
+    pixelFrame(ctx, hb.x, hb.y, hb.w, bottom - hb.y + 4, { edge: isOpen ? look.color : shadeHex(look.color, 0.8), fill: m.panel, accent: look.color, ink: c.ink });
+    // The heading itself: a rich block of the group's color in bands (lit top, deep bottom), a
+    // bright bevel line along the top, pixel sparkle dots, and a thick color band down the left edge.
+    const hy = hb.y + 4;
+    const hh = hb.h - 6;
+    const bands = [0.62, 0.52, 0.44, 0.36];
+    bands.forEach((f, k) => {
+      ctx.fillStyle = shadeHex(look.color, f);
+      ctx.fillRect(hb.x + 4, Math.round(hy + (hh * k) / bands.length), hb.w - 8, Math.ceil(hh / bands.length));
+    });
+    ctx.fillStyle = hexA('#ffffff', 0.28);
+    ctx.fillRect(hb.x + 6, hy + 2, hb.w - 12, short ? 2 : 3);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(hb.x + 6, hy + hh - (short ? 3 : 5), hb.w - 12, short ? 2 : 3);
+    const dotU = short ? 2 : 3;
+    for (let k = 0; k < 6; k++) {
+      const tw = (Math.sin(nowT / 600 + k * 1.7 + gi) + 1) / 2;
+      ctx.fillStyle = hexA('#ffffff', 0.12 + 0.25 * tw);
+      ctx.fillRect(Math.round(hb.x + hb.w * (0.42 + k * 0.09)), Math.round(hy + hh * (0.2 + ((k * 37) % 60) / 100)), dotU, dotU);
+    }
     ctx.fillStyle = look.color;
-    ctx.fillRect(hb.x + 4, hb.y + 4, 6, bottom - hb.y - 4);
+    ctx.fillRect(hb.x + 4, hb.y + 4, 8, bottom - hb.y - 4);
     ctx.fillStyle = 'rgba(0,0,0,0.25)';
-    ctx.fillRect(hb.x + 8, hb.y + 4, 2, bottom - hb.y - 4);
-    ctx.fillStyle = hexA(look.color, isOpen ? 0.16 : 0.08);
-    ctx.fillRect(hb.x + 10, hb.y + 4, hb.w - 14, hb.h - 6);
+    ctx.fillRect(hb.x + 10, hb.y + 4, 2, bottom - hb.y - 4);
     if (ids.length) {
       ctx.fillStyle = look.color;
       ctx.fillRect(hb.x + 14, hb.y + hb.h - 2, (hb.w - 28) * openAmt, 2);
@@ -1501,39 +1523,70 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
   }
 
   /**
-   * Get the app: a smaller card under the Collection card that flashes for attention, its frame
-   * switching between hot pink and teal with a glow, a pixel phone and a pulsing arrow.
+   * Get the app: a round badge beside the title. A chunky pixel disc in hot pink with an ink rim
+   * and a lit top, a pixel phone and APP under it; it breathes gently (a slow glow and a soft ring
+   * that ripples out every few seconds) rather than flashing.
    */
   function drawAppCard(r: Box, on: boolean): void {
     const t = performance.now();
-    const blink = Math.floor(t / 450) % 2 === 0;
-    const col = blink ? '#ff5fb8' : '#4fd6c4';
-    const glow = 0.45 + 0.35 * Math.sin(t / 160);
+    const cx = r.x + r.w / 2;
+    const cy = r.y + r.h / 2;
+    const R = r.w / 2;
+    const u = R > 40 ? 4 : 3;
+    const col = '#ff5fb8';
+    const breathe = 0.5 + 0.5 * Math.sin(t / 700);
+    /** A disc in chunky pixels (rows of u-sized blocks). */
+    const disc = (rad: number, fill: string) => {
+      ctx.fillStyle = fill;
+      for (let y = -rad; y < rad; y += u) {
+        const yy = y + u / 2;
+        const half = Math.floor(Math.sqrt(Math.max(0, rad * rad - yy * yy)) / u) * u;
+        if (half > 0) ctx.fillRect(Math.round(cx - half), Math.round(cy + y), half * 2, u);
+      }
+    };
+    // A soft ripple ring every 3 s.
+    const rip = (t % 3000) / 3000;
+    if (rip < 0.6) {
+      ctx.save();
+      ctx.globalAlpha *= (1 - rip / 0.6) * 0.5;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = u;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R + 4 + rip * 30, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
     ctx.save();
-    ctx.shadowColor = hexA(col, glow);
-    ctx.shadowBlur = 14;
-    pixelFrame(ctx, r.x, r.y, r.w, r.h, { edge: on ? '#fff1b8' : col, fill: on ? hexA(col, 0.4) : 'rgba(20, 10, 22, 0.92)', accent: col, ink: c.ink });
+    ctx.shadowColor = hexA(col, 0.25 + 0.3 * breathe);
+    ctx.shadowBlur = 10 + 8 * breathe;
+    disc(R, c.ink);
     ctx.restore();
-    const mid = r.y + r.h / 2;
-    const u = r.h >= 40 ? 2 : 1;
-    // A pixel phone: ink body, a glowing screen, a home dot.
-    const pw = 9 * u;
-    const ph = 15 * u;
-    const px = r.x + 14;
-    const py = Math.round(mid - ph / 2);
+    disc(R - u, on ? '#ffd0ea' : col);
+    // Lit top, deeper bottom.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(r.x, r.y, r.w, r.h * 0.42);
+    ctx.clip();
+    disc(R - u * 2, on ? '#fff0f8' : '#ff8fcc');
+    ctx.restore();
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.fillRect(Math.round(cx - R * 0.45), Math.round(cy - R * 0.7), u * 2, u);
+    ctx.fillRect(Math.round(cx - R * 0.6), Math.round(cy - R * 0.55), u, u);
+    // A pixel phone with a teal screen, and APP under it.
+    const pu = Math.max(2, Math.round(R / 15));
+    const pw = 7 * pu;
+    const ph = 11 * pu;
+    const px = Math.round(cx - pw / 2);
+    const py = Math.round(cy - ph / 2 - R * 0.16);
     ctx.fillStyle = c.ink;
+    ctx.fillRect(px - pu, py - pu, pw + 2 * pu, ph + 2 * pu);
+    ctx.fillStyle = '#efe6f4';
     ctx.fillRect(px, py, pw, ph);
-    ctx.fillStyle = '#e8e0d0';
-    ctx.fillRect(px + u, py + u, pw - 2 * u, ph - 2 * u);
-    ctx.fillStyle = col;
-    ctx.fillRect(px + 2 * u, py + 2 * u, pw - 4 * u, ph - 6 * u);
+    ctx.fillStyle = '#4fd6c4';
+    ctx.fillRect(px + pu, py + pu, pw - 2 * pu, ph - 3 * pu);
     ctx.fillStyle = c.ink;
-    ctx.fillRect(px + Math.floor(pw / 2) - u, py + ph - 3 * u, 2 * u, u);
-    const tx = px + pw + 12;
-    const ink = blink ? { top: '#ffe3f4', bottom: '#ff5fb8', outline: c.ink, shadow: 'rgba(0,0,0,0.6)' } : INK.teal;
-    pxText(ctx, 'Get the app', tx, mid, u === 2 ? 3 : 2, on ? INK.dark : ink, 'left', r.w - (tx - r.x) - 30);
-    const bob = Math.round(Math.sin(t / 140) * 2);
-    pxText(ctx, '▶', r.x + r.w - 14 + bob, mid, u === 2 ? 2 : 1, on ? INK.dark : ink, 'right');
+    ctx.fillRect(px + Math.floor(pw / 2) - pu / 2, py + ph - 2 * pu, pu, pu);
+    drawPixelType(ctx, 'APP', cx, cy + R * 0.58, R > 40 ? 2 : 1, on ? INK.dark : { top: '#ffffff', bottom: '#ffe3f4', outline: c.ink, shadow: null }, 'center');
   }
 
   /** The open drop-down list (Mode or CPU level): every choice at once, the current one starred. */
@@ -1659,7 +1712,7 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
       const look = GROUP_LOOK[row.id as GroupId];
       const ink = on ? INK.dark : INK[look.ink];
       const slim = r.h < 50;
-      const u = slim ? 1.5 : short ? 2 : 4;
+      const u = slim ? 1.5 : short ? 2.5 : 5;
       const bs = 16 * u + (short ? 10 : 8);
       const bx = r.x + 18;
       const by = Math.round(mid - bs / 2);
@@ -1675,10 +1728,11 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
       ctx.drawImage(iconCanvas(row.id as GroupId), bx + (bs - 16 * u) / 2, by + (bs - 16 * u) / 2 + bob, 16 * u, 16 * u);
       const tx = bx + bs + 14;
       // Short (phone) headings are 58 tall: a smaller name keeps it and the summary inside the frame.
-      const scale = short ? 3 : 5;
+      // Slimmed headings (another group is open) get a smaller name so it stays inside the frame.
+      const scale = slim ? 3 : short ? 4 : r.h < 100 ? 5 : 6;
       const summary = !row.open && !slim && row.value;
-      drawPixelType(ctx, row.label, tx, summary ? mid - (short ? 7 : 12) : mid + 1, scale, ink);
-      if (summary) pxText(ctx, row.value!, tx + 2, mid + (short ? 14 : 24), short ? 1 : 2, on ? INK.dark : INK.dim, 'left', r.w - (tx - r.x) - 60);
+      drawPixelType(ctx, row.label, tx, summary ? mid - (short ? 9 : r.h < 100 ? 11 : 14) : mid + 1, scale, ink);
+      if (summary) pxText(ctx, row.value!, tx + 2, mid + (short ? 18 : r.h < 100 ? 23 : 29), short ? 1 : 2, on ? INK.dark : INK.cream, 'left', r.w - (tx - r.x) - 60);
       // The chevron on the right, in the group's color.
       pxText(ctx, row.open ? '▼' : '▶', r.x + r.w - 24, mid + 1, short ? 3 : 4, ink, 'right');
       return;

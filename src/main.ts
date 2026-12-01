@@ -18,7 +18,7 @@ import { mobileLayout, renderHud, setHudLeftHanded, setTouchHud } from './render
 import { setCameraZoom } from './render/camera';
 import { RulesScreen } from './ui/rules';
 import { CareerScreens } from './ui/career';
-import { applyCareerResult, careerCharacter, careerLadder, careerLevel, careerUnlocked, newCareer, nextRung, nextUnlock, pointsLeft, POINTS_PER_LEVEL, withLook, type Rung } from './progress/career';
+import { applyCareerResult, careerCharacter, careerLadder, careerLevel, careerUnlocked, newCareer, nextRung, nextUnlock, opponentCharacter, pointsLeft, POINTS_PER_LEVEL, withLook, type Rung } from './progress/career';
 import { HELP, SETTINGS, SPEED_STEPS, speedStepOf, Menu, drawEndScreen, drawHelp, drawMenu, menuLayout, rowRect, type MenuAction, type MenuExtras, type MenuKind } from './ui/menu';
 import { playerLevel } from './progress/unlocks';
 import { characterSprite } from './core/sprite';
@@ -41,7 +41,8 @@ import { GameSounds, MUSIC_LEVELS, playMusic, setMusicLevel, setVolume, sfx, sto
 import { AIM_PACE, cleanPrefs, DEFAULT_PREFS, PREFS_KEY, SettingsScreen, toggleFullscreen, type Prefs } from './ui/settings';
 import { CharacterPicker, loadSelection, mySlots, otherPinnedFor, otherSlots, pinnedFor, playersLabel, SELECTION_KEY, TablePicker } from './ui/picker';
 import { showBackup } from './ui/backup';
-import { appHint, isApp, setupApp, showInstall } from './app/install';
+import { drawTutorialTip, tutorialTip } from './ui/tutorial';
+import { appHint, applyUpdate, isApp, setupApp, showInstall, watchForUpdates } from './app/install';
 import { localPoint, stageSize, tryLockLandscape, updateStage } from './app/stage';
 import { hasTrackedPlayers, showSummary } from './ui/summary';
 
@@ -149,13 +150,20 @@ menu.careerAllowed = () => account.careerAllowed;
 menu.appInfo = appHint;
 menu.appVisible = () => !isApp();
 setupApp(() => menu.onChange?.());
+// The installed app updates itself: a newer build on the website loads as soon as the player is on
+// the home screen (never in the middle of a match or a screen they're using).
+let updateReady = false;
+watchForUpdates(() => {
+  updateReady = true;
+  if (screen !== 'menu') flash('Update ready: it installs when you’re back on the home screen');
+});
 menu.careerInfo = () => {
   const s = account.career;
   if (!s) return null;
   const road = careerRoad();
   const k = nextRung(s, road);
   const done = road.length > 0 && road.every((r) => s.beatenIds.includes(r.id));
-  return { next: k < 0 ? '—' : `${road[k].char.name}${done ? ' (again)' : ''}`, rung: s.beaten, total: road.length, level: careerLevel(s.xp).level, points: pointsLeft(s) };
+  return { next: !s.tutorialDone ? 'Tutorial' : k < 0 ? '—' : `${road[k].char.name}${done ? ' (again)' : ''}`, rung: s.beaten, total: road.length, level: careerLevel(s.xp).level, points: pointsLeft(s) };
 };
 // The player's picks (table, characters, team), remembered in this browser.
 const selection = loadSelection(kv.getItem(SELECTION_KEY));
@@ -361,7 +369,7 @@ function startMatch(cfg: GameConfig, roster: Roster): void {
 }
 
 /** The live online match, if one is on: this device hosts (Team A) or mirrors it (Team B). */
-let online: { link: MatchLink; role: 'host' | 'guest'; otherName: string; otherPeer: string; settings: MatchSettings; lastNet: unknown; finalDone: boolean; left: boolean } | null = null;
+let online: { link: MatchLink; role: 'host' | 'guest'; otherName: string; otherPeer: string; settings: MatchSettings; lastNet: unknown; finalDone: boolean; left: boolean; otherElo: number; rankedDone: boolean } | null = null;
 
 function onlineConfig(s: OnlineStart['settings'], role: 'host' | 'guest'): GameConfig {
   const cfg = menu.config(baseCfg);
@@ -372,8 +380,9 @@ function onlineConfig(s: OnlineStart['settings'], role: 'host' | 'guest'): GameC
   cfg.view = 'behindA';
   cfg.design = s.design as GameConfig['design'];
   // "moon" is the moon; anything else is a spot in the basement.
-  if (s.venue === 'moon') {
+  if (s.venue === 'moon' || s.venue === 'moonCrater') {
     cfg.venue = 'saints';
+    cfg.moonSpot = s.venue === 'moonCrater' ? 'crater' : 'landing';
     applyMoon(cfg);
   } else {
     cfg.venue = s.venue as GameConfig['venue'];
@@ -396,7 +405,7 @@ function startOnline(o: OnlineStart): void {
   // A rematch replaces the match that just ended.
   if (online) void online.link.close();
   const link = new MatchLink(o.room, o.role, o.otherPeer, o.mid);
-  online = { link, role: o.role, otherName: o.otherName, otherPeer: o.otherPeer, settings: o.settings, lastNet: null, finalDone: false, left: false };
+  online = { link, role: o.role, otherName: o.otherName, otherPeer: o.otherPeer, settings: o.settings, lastNet: null, finalDone: false, left: false, otherElo: o.otherElo, rankedDone: false };
   if (host) {
     startMatch(cfg, roster);
     const g = game!;
@@ -417,6 +426,22 @@ function startOnline(o: OnlineStart): void {
     screen = 'playing';
     canvas.focus();
   }
+}
+
+/**
+ * A Ranked match's result, once: the player's Elo moves (against the opponent's rating at the
+ * start) and the end screen says by how much. Leaving a Ranked match early counts as a loss; the
+ * player who stays gets the win.
+ */
+function settleRanked(won: boolean): void {
+  const o = online;
+  if (!o || !o.settings.ranked || o.rankedDone) return;
+  o.rankedDone = true;
+  const r = account.recordRanked(won, o.otherElo);
+  if (!r) return;
+  const line = `Ranked: ${won ? 'win' : 'loss'} · rating ${r.elo} (${r.delta >= 0 ? '+' : ''}${r.delta})`;
+  xpNote = xpNote && xpNote !== 'Waiting for the result…' ? `${xpNote} · ${line}` : line;
+  flash(line);
 }
 
 function endOnline(note = ''): void {
@@ -593,11 +618,11 @@ const onlineScreen = new OnlineScreen(overlay, {
     const usable = account.usable();
     const pin = pinnedFor({ ...cfg, teamSize: 1, players: { ...cfg.players, mode: 'versus', mySide: 'A' } }, selection, usable)['A-left'];
     const char = mainCharacter() ?? pin ?? usable[0] ?? null;
-    return { name: account.displayName, level: playerLevel(baseCfg, account.progress).level, style: account.myStyle, char };
+    return { name: account.displayName, level: playerLevel(baseCfg, account.progress).level, style: account.myStyle, char, elo: account.ranked.elo };
   },
   settings: () => {
     const cfg = menu.config(baseCfg);
-    return { design: cfg.design, venue: cfg.moon ? 'moon' : cfg.venue, formation: cfg.formation, speed: cfg.physics.timeScale, ski: cfg.skiCollision };
+    return { design: cfg.design, venue: cfg.moon ? (cfg.moonSpot === 'crater' ? 'moonCrater' : 'moon') : cfg.venue, formation: cfg.formation, speed: cfg.physics.timeScale, ski: cfg.skiCollision };
   },
   blocked: () => {
     if (account.canProgress) return null;
@@ -897,10 +922,64 @@ function careerRoad(): Rung[] {
   const me = s && careerCharacter(s);
   return me ? careerLadder(account.everyone(), me) : [];
 }
+/** A new career first offers the tutorial: a slow practice match against Coach, with tips (or skip it). */
+function offerTutorial(): void {
+  openPanel(() =>
+    overlay.show(
+      h(
+        'div',
+        { class: 'panel', style: 'max-width:620px' },
+        h('h1', {}, 'Welcome to the road'),
+        h('p', {}, 'Before the ladder, a practice match against Coach: slow speed, fewer cups, and a tip on screen for everything you need (serving, aiming, timing your hits, saves and spin).'),
+        h(
+          'div',
+          { class: 'row' },
+          h('button', { class: 'primary', onclick: () => startTutorial() }, 'Play the tutorial'),
+          h(
+            'button',
+            {
+              onclick: () => {
+                const s = account.career;
+                if (s) account.setCareer({ ...s, tutorialDone: true });
+                startCareerMatch();
+              },
+            },
+            'Skip to the ladder',
+          ),
+          h('button', { onclick: () => toMenu() }, 'Back'),
+        ),
+      ),
+    ),
+  );
+}
+function startTutorial(): void {
+  const s = account.career;
+  const me = s && careerCharacter(s);
+  if (!s || !me) return toMenu();
+  const coach = { ...opponentCharacter(0, me), id: 'career-tutorial', name: 'Coach' };
+  const cfg = menu.config(baseCfg);
+  cfg.teamSize = 1;
+  cfg.players = { mode: 'coop', cpu: 'noob', mySide: 'A' };
+  cfg.matchFormat = 'single';
+  cfg.formation = 'shrub';
+  cfg.view = 'behindA';
+  cfg.design = 'plain';
+  if (cfg.moon) {
+    applyMoon(cfg, false);
+    cfg.venue = 'saints';
+  }
+  // The slowest pace, with a roomier timing window.
+  cfg.physics.timeScale = SPEED_STEPS[0].timeScale;
+  cfg.hitting.windowScale = SPEED_STEPS[0].window;
+  cfg.career = { rung: -1, opp: 'career-tutorial', height: 0 };
+  cfg.tutorial = true;
+  startMatch(cfg, quickRoster([me, coach], 1, Math.random, { 'A-left': me, 'A-right': me, 'B-left': coach, 'B-right': coach }));
+}
 function startCareerMatch(): void {
   const s = account.career;
   const me = s && careerCharacter(s);
   if (!s || !me) return toMenu();
+  if (!s.tutorialDone) return offerTutorial();
   const road = careerRoad();
   const rung = nextRung(s, road);
   if (rung < 0) return toMenu();
@@ -927,6 +1006,14 @@ function startCareerMatch(): void {
 function recordCareer(g: Game): void {
   const s = account.career;
   if (!s || !g.cfg.career) return;
+  if (g.cfg.tutorial) {
+    // The tutorial: a little XP for finishing it, and the ladder opens.
+    account.setCareer({ ...s, tutorialDone: true, xp: s.xp + 40 });
+    const road = careerRoad();
+    const next = road[nextRung({ ...s, tutorialDone: true }, road)];
+    xpNote = `Tutorial done: +40 XP · the Road to Masters starts${next ? ` with ${next.char.name}` : ''}!`;
+    return;
+  }
   const won = g.engine.peek().winner === 'A';
   const sinks = lastStats?.A.sinks ?? 0;
   const res = applyCareerResult(s, won, sinks, { id: g.cfg.career.opp, height: g.cfg.career.height });
@@ -1077,6 +1164,10 @@ function frame(dt: number): void {
       else if (role === 'hit') (sfx.select(), runMenuAction(menu.activate()));
     }
     if (screen !== 'menu') return;
+    if (updateReady && !overlay.isOpen()) {
+      updateReady = false;
+      applyUpdate();
+    }
     drawBackdrop(dt);
     try {
       drawMenu(ctx, theme, view, menu, document.hasFocus() ? menuNote : 'Click the game first so it can hear your keyboard.', menuExtras());
@@ -1095,9 +1186,13 @@ function frame(dt: number): void {
   const g = game!;
   sounds.watch(g, youTeam(g));
   online?.link.read();
+  // A Ranked game decided: settle the ratings (once).
+  if (online && g.engine.peek().phase === 'gameOver' && g.engine.peek().winner) settleRanked(g.engine.peek().winner === (online.role === 'host' ? 'A' : 'B'));
   // On the end screen the match is over: if they leave, say so there and let the player go back when ready.
   if (online?.link.gone && screen === 'gameEnd') online.left = true;
   else if (online?.link.gone && screen !== 'matchEnd') {
+    // They left a Ranked match part way: the player who stayed wins it.
+    if (online.link.seen && g.engine.peek().phase !== 'gameOver') settleRanked(true);
     endOnline(online.link.seen ? `${online.otherName} left the match.` : `Couldn’t connect to ${online.otherName}${online.link.error ? ` (${online.link.error})` : ''}. Try challenging again.`);
     return toMenu(menuNote);
   }
@@ -1151,6 +1246,8 @@ function frame(dt: number): void {
 
   renderGame3D(ctx, theme, view, g, layoutFor(g.cfg));
   renderHud(ctx, theme, view, g);
+  // The tutorial: Coach's tip for this moment.
+  if (g.cfg.tutorial && screen === 'playing') drawTutorialTip(ctx, view.width, view.height, tutorialTip(g, touch.enabled), touch.enabled);
 
   // Short pause so the final call is readable before the overlay accepts input.
   const ready = performance.now() - gameOverAt > 800;
@@ -1237,6 +1334,8 @@ function showPause(): void {
   };
   const quit = () => {
     paused = false;
+    // Leaving a Ranked match part way counts as a loss.
+    if (online && game && game.engine.peek().phase !== 'gameOver') settleRanked(false);
     endOnline();
     toMenu('Match abandoned.');
   };
@@ -1246,6 +1345,21 @@ function showPause(): void {
         h('button', { class: 'primary', onclick: resume }, 'Resume'),
         h('button', { onclick: () => lastMatch && startMatch(structuredClone(lastMatch.cfg), lastMatch.roster) }, 'Restart this match'),
         h('button', { onclick: () => settingsScreen.show() }, 'Settings'),
+        // The career tutorial can be skipped from here: the ladder opens.
+        game?.cfg.tutorial
+          ? h(
+              'button',
+              {
+                onclick: () => {
+                  paused = false;
+                  const s = account.career;
+                  if (s) account.setCareer({ ...s, tutorialDone: true });
+                  toMenu('Tutorial skipped: the Road to Masters is open.');
+                },
+              },
+              'Skip the tutorial',
+            )
+          : null,
         h('button', { class: 'danger', onclick: quit }, 'Quit to the menu'),
       ];
   overlay.show(

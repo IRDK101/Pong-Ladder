@@ -29,6 +29,8 @@ export interface CareerSave {
   beaten: number;
   /** The characters beaten (by id): each one is unlocked as a teammate. */
   beatenIds: string[];
+  /** The tutorial match was played or skipped (new careers start with it). */
+  tutorialDone?: boolean;
   played: number;
   won: number;
 }
@@ -80,7 +82,7 @@ export function newCareer(char: Character, now = new Date()): CareerSave {
   const spent = {} as Record<StatKey, number>;
   for (const k of STAT_KEYS) spent[k] = 0;
   const c: Character = { ...structuredClone(char), stats: careerStats({ spent } as CareerSave), master: false, passives: [] };
-  return { v: 1, startedAt: now.toISOString(), char: packChar(c), xp: 0, spent, beaten: 0, beatenIds: [], played: 0, won: 0 };
+  return { v: 1, startedAt: now.toISOString(), char: packChar(c), xp: 0, spent, beaten: 0, beatenIds: [], tutorialDone: false, played: 0, won: 0 };
 }
 
 /** Replace the career character's look and name (stats stay the career's). */
@@ -100,7 +102,7 @@ export function cleanCareer(raw: unknown): CareerSave | null {
   let ids = Array.isArray(r.beatenIds) ? [...new Set(r.beatenIds.filter((x): x is string => typeof x === 'string'))].slice(0, 500) : [];
   // 2.20 saves only counted wins against the stand-in ladder: those become its first ids.
   if (!Array.isArray(r.beatenIds) && num(r.beaten) > 0) ids = Array.from({ length: Math.min(LADDER.length, num(r.beaten)) }, (_, i) => `career-opp-${i}`);
-  return { v: 1, startedAt: typeof r.startedAt === 'string' ? r.startedAt : new Date().toISOString(), char: r.char, xp: num(r.xp), spent, beaten: Math.max(ids.length, num(r.beaten)), beatenIds: ids, played: num(r.played), won: num(r.won) };
+  return { v: 1, startedAt: typeof r.startedAt === 'string' ? r.startedAt : new Date().toISOString(), char: r.char, xp: num(r.xp), spent, beaten: Math.max(ids.length, num(r.beaten)), beatenIds: ids, tutorialDone: r.tutorialDone === true || num(r.played) > 0, played: num(r.played), won: num(r.won) };
 }
 
 // ------------------------------------------------------------------ unlocks

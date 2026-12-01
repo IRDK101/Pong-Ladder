@@ -212,15 +212,32 @@ export class LeaderboardScreen {
   private sig = '';
   private table: HTMLElement | null = null;
 
+  /** Rating (Elo from Ranked online matches) first; XP is the other tab. */
+  private tab: 'rating' | 'xp' = 'rating';
+
   show(): void {
     const a = this.account;
     const rows = a.leaderboard();
     const me = a.uid;
-    const sig = JSON.stringify([me, a.role, a.mode, a.profiles.size, a.myProfile?.name ?? null, rows.map(({ uid, card }) => [uid, card.name, card.style, card.level, card.xp, card.moderator ?? false, card.updatedAt])]);
+    const sig = JSON.stringify([this.tab, me, a.role, a.mode, a.profiles.size, a.myProfile?.name ?? null, rows.map(({ uid, card }) => [uid, card.name, card.style, card.level, card.xp, card.elo, card.rankedW, card.rankedL, card.moderator ?? false, card.updatedAt])]);
     const live = this.isShowing();
     if (live && sig === this.sig) return;
-    const headSig = JSON.stringify([me, a.role, !!a.myProfile]);
-    const table = rows.length
+    const headSig = JSON.stringify([this.tab, me, a.role, !!a.myProfile]);
+    const who = (uid: string, card: PublicProfile) =>
+      h('span', { class: 'who' }, this.face(uid, card), styledName(card.name, cleanNameStyle(card.style)), card.moderator ? h('span', { class: 'role-badge role-moderator', style: 'font-size:10px;padding:1px 5px;flex:none' }, 'MOD') : null, uid === me ? h('span', { class: 'dim', style: 'font-size:12px;flex:none' }, 'you') : null);
+    const medal = (i: number) => h('span', { class: 'rank' }, i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : String(i + 1));
+    const rated = a.ratingBoard();
+    const ratingTable = rated.length
+      ? h(
+          'div',
+          { class: 'board' },
+          h('div', { class: 'board-row head' }, h('span', {}, '#'), h('span', {}, 'Player'), h('span', {}, 'Rating'), h('span', {}, 'W–L')),
+          ...rated.map(({ uid, card, rank }, i) =>
+            h('div', { class: `board-row${uid === me ? ' me' : ''}${i < 3 ? ` top${i + 1}` : ''}` }, medal(i), who(uid, card), h('span', {}, String(rank.elo)), h('span', {}, `${rank.wins}–${rank.losses}`)),
+          ),
+        )
+      : h('div', { class: 'box empty' }, h('p', {}, a.mode === 'online' || a.profiles.size ? 'No Ranked matches yet. Challenge someone online and set Ranked to Yes: everyone starts at 1000.' : 'Sign in to see the leaderboard'));
+    const table = this.tab === 'rating' ? ratingTable : rows.length
       ? h(
           'div',
           { class: 'board' },
@@ -253,7 +270,14 @@ export class LeaderboardScreen {
       return;
     }
     this.headSig = headSig;
-    const panel = h('div', { class: 'panel' }, h('div', { class: 'row spread' }, h('h1', {}, 'Leaderboard'), h('div', { class: 'row' }, edit, h('button', { onclick: () => this.back() }, 'Back to menu'))), note, table);
+    const tabs = h(
+      'div',
+      { class: 'chips', role: 'tablist' },
+      h('button', { class: this.tab === 'rating' ? 'on' : '', onclick: () => ((this.tab = 'rating'), (this.sig = ''), this.show()) }, 'Rating'),
+      h('button', { class: this.tab === 'xp' ? 'on' : '', onclick: () => ((this.tab = 'xp'), (this.sig = ''), this.show()) }, 'XP'),
+    );
+    const blurb = h('p', { class: 'dim', style: 'font-size:12px;margin:0' }, this.tab === 'rating' ? 'Skill rating (Elo) from Ranked online matches: beat a stronger player to gain more.' : 'XP from every game you play.');
+    const panel = h('div', { class: 'panel' }, h('div', { class: 'row spread' }, h('h1', {}, 'Leaderboard'), h('div', { class: 'row' }, edit, h('button', { onclick: () => this.back() }, 'Back to menu'))), tabs, blurb, note, table);
     this.panel = panel;
     this.table = table;
     this.overlay.show(panel, true);

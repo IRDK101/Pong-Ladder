@@ -52,6 +52,8 @@ export interface MatchSettings {
   formation: 'tree' | 'shrub';
   speed: number;
   ski: boolean;
+  /** A Ranked match: the result moves both players' Elo ratings. */
+  ranked?: boolean;
 }
 
 /** A lobby card. */
@@ -62,6 +64,8 @@ export interface LobbyCard {
   /** How the name looks (profile name style). */
   style: NameStyle;
   status: 'lobby' | 'playing';
+  /** Their Ranked rating (for the lobby, and for working out a Ranked result). */
+  elo?: number;
   char: PackedChar | null;
   /** A challenge (`re`: a rematch on the same terms, which skips the challenge screens). */
   invite: { to: string; id: string; settings: MatchSettings; re?: boolean } | null;
@@ -135,6 +139,7 @@ export function cardOf(p: Pick<RoomPeer, "presence">): LobbyCard | null {
     pz: 1,
     name: pr.name.slice(0, 24),
     level: typeof pr.level === 'number' ? pr.level : 1,
+    elo: typeof pr.elo === 'number' && Number.isFinite(pr.elo) ? Math.round(pr.elo) : undefined,
     style: cleanNameStyle(pr.style),
     status: pr.status === 'playing' ? 'playing' : 'lobby',
     char: (pr.char as PackedChar) ?? null,
@@ -145,7 +150,7 @@ export function cardOf(p: Pick<RoomPeer, "presence">): LobbyCard | null {
 
 /** The lobby: who's around, and challenges between them. */
 /** Every lobby card field, cleared. */
-const CLEAR_CARD: Record<string, null> = { pz: null, name: null, level: null, style: null, status: null, char: null, invite: null, answer: null, mid: null, net: null, inp: null, final: null };
+const CLEAR_CARD: Record<string, null> = { pz: null, name: null, level: null, elo: null, style: null, status: null, char: null, invite: null, answer: null, mid: null, net: null, inp: null, final: null };
 
 export class Lobby {
   private unsub: (() => void) | null = null;

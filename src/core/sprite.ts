@@ -199,6 +199,8 @@ function composeFlat(raw: SpriteParts, facing: 'front' | 'back', withPaddle = tr
   const parts = normalizeParts(raw);
   const meta: FaceMeta = { eyes: [], colors: { skin: '', hair: '', shirt: '', pants: '' }, front: facing === 'front', rows: { eye: 0, chin: 0, torso: 0, belt: 0, legBot: 0 }, face: '', head: [], headTop: 0, wideEyes: false, glasses: null };
   const c = new Canvas();
+  /** The paddle hand's row (the bottom of the arm). */
+  let handY = 15;
   const P = PART_OPTIONS;
   const skin = P.skin[parts.skin];
   const hair = P.hairColor[parts.hairColor];
@@ -255,6 +257,7 @@ function composeFlat(raw: SpriteParts, facing: 'front' | 'back', withPaddle = tr
   const sleeve = sleeveless ? skin : shirt;
   const armTop = torsoTop;
   const armBot = tallBuild ? 15 : 15 + drop;
+  handY = armBot;
   c.rect(tx0 - 1, armTop, tx0 - 1, armTop + 2, sleeve);
   c.rect(tx1 + 1, armTop, tx1 + 1, armTop + 2, sleeve);
   const longSleeve = ['Hoodie', 'Flannel', 'Button-up', 'Big D sweater', 'Open jacket', 'Suit and tie', 'Turtleneck', 'Varsity jacket', 'Raglan'].includes(shirtStyle);
@@ -907,7 +910,8 @@ function composeFlat(raw: SpriteParts, facing: 'front' | 'back', withPaddle = tr
   const face = front ? PADDLE_RED : PADDLE_BLACK;
   const py = armTop + 1;
   // Where the hand grips (grid pixels), for a paddle drawn separately in matches.
-  meta.hand = { x: hand + step * 0.5, y: py + 1.5, side: step };
+  // (The hand is the bottom of the arm, which hangs down the body's side: its center pixel.)
+  meta.hand = { x: hand + 0.5, y: handY + 0.5, side: step };
   if (withPaddle) {
     for (let dx = 1; dx <= 3; dx++) c.rect(hand + dx * step, py, hand + dx * step, py + 2, face);
     c.set(hand + 2 * step, py - 1, face);
