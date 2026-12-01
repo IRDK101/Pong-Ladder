@@ -9,6 +9,7 @@
 // are up the crosshair is locked, and the way the thumb is moving when HIT is
 // tapped picks the spin, as a held direction key does.
 
+import { localPoint, stageDelta } from '../app/stage';
 import type { TeamInput } from '../game/game';
 
 /** Aim units (the crosshair's range is -1..1 each way) per pixel of thumb travel, for a 160 px pad. */
@@ -66,7 +67,8 @@ export function controlRects(l: TouchLayout): { pad: Rect; hit: Rect; pause: Rec
 const NOTCH = 'polygon(0 4px, 4px 4px, 4px 0, calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 4px calc(100% - 4px), 0 calc(100% - 4px))';
 /** Pixel icons for the controls (16×16, same style as the home screen's group icons), as image URLs. */
 const ICON_ROWS: Record<string, string[]> = {
-  paddle: ['...........kkk..', '..........kWWgk.', '..kkkkk...kWWWk.', '.kRrrrrk...kkk..', 'kRrrgggrk.......', 'kRrgrrrrk.......', 'kRrgrrrrk.......', 'kRRrrrrrk.......', '.kRRrrrk........', '..kkkkkbk.......', '.......kbBk.....', '........kbBk....', '.........kbBk...', '..........kbBk..', '...........kbk..', '............k...'],
+  // A Dartmouth paddle: round blade, handle cut off flush.
+  paddle: ['..........kkk...', '.........kWWgk..', '.........kWWWk..', '....kkkkk.kkk...', '..kkRrrrrkk.....', '.kRrrrgggrrk....', '.kRrrgrrrrrk....', 'kRrrgrrrrrrrk...', 'kRrrgrrrrrrrk...', 'kRrrrrrrrrrrk...', 'kRRrrrrrrrrrk...', '.kRRrrrrrrrk....', '.kRRRrrrrrrk....', '..kbbbbbbbk.....', '..kBBBBBBBk.....', '..kkkkkkkkk.....'],
   aim: ['................', '.......kk.......', '.....kkttkk.....', '....kt.tt.tk....', '...kt..tt..tk...', '..kt...tt...tk..', '..kt...kk...tk..', '.kttttkWWkttttk.', '.kttttkWWkttttk.', '..kt...kk...tk..', '..kt...tt...tk..', '...kt..tt..tk...', '....kt.tt.tk....', '.....kkttkk.....', '.......kk.......', '................'],
 };
 const ICON_PAL: Record<string, string> = { k: '#1a1006', r: '#e0453a', R: '#a32a25', g: '#ff9a8c', W: '#fffdf6', b: '#d09a5c', B: '#9a6a36', t: '#4fd6c4' };
@@ -119,8 +121,7 @@ const CSS = `
   #rotate .phone { width: 46px; height: 80px; border: 4px solid #ffd166; position: relative; animation: rot 1.8s ease-in-out infinite; }
   #rotate .phone::after { content: ''; position: absolute; left: 50%; bottom: 5px; width: 8px; height: 8px; margin-left: -4px; background: #ffd166; }
   @keyframes rot { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(90deg); } }
-  /* The menus work either way up; only a match needs the phone on its side. */
-  @media (orientation: portrait) { html.mobile-mode.in-match #rotate { display: flex; } }
+  /* No "turn your phone" screen: an upright phone gets the game drawn turned (app/stage.ts). */
 `;
 
 export class TouchControls {
@@ -219,9 +220,9 @@ export class TouchControls {
   private bindPad(): void {
     const p = this.pad;
     const place = (e: PointerEvent) => {
-      const r = p.getBoundingClientRect();
-      this.thumb.style.left = `${Math.max(0, Math.min(r.width, e.clientX - r.left))}px`;
-      this.thumb.style.top = `${Math.max(0, Math.min(r.height, e.clientY - r.top))}px`;
+      const r = localPoint(p, e.clientX, e.clientY);
+      this.thumb.style.left = `${Math.max(0, Math.min(r.w, r.x))}px`;
+      this.thumb.style.top = `${Math.max(0, Math.min(r.h, r.y))}px`;
     };
     p.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -235,8 +236,10 @@ export class TouchControls {
     p.addEventListener('pointermove', (e) => {
       if (e.pointerId !== this.padPointer || !this.last) return;
       const now = performance.now();
-      const mx = e.clientX - this.last.x;
-      const my = e.clientY - this.last.y;
+      // On screen, then turned into the game's directions (the page may be drawn turned).
+      const d = stageDelta(e.clientX - this.last.x, e.clientY - this.last.y);
+      const mx = d.x;
+      const my = d.y;
       const dt = Math.max(0.004, (now - this.last.t) / 1000);
       this.dx += mx;
       this.dy += my;
@@ -302,7 +305,7 @@ export class TouchControls {
         }
       }
     } else if (this.dx || this.dy) {
-      const size = this.pad.getBoundingClientRect().width || 160;
+      const size = this.pad.offsetWidth || 160;
       const gain = PAD_GAIN * (160 / size);
       inp.aimDelta = { x: this.dx * gain, y: this.dy * gain };
     }

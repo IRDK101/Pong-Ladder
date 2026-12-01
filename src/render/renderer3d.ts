@@ -7,6 +7,7 @@
 // table and cups are flat-shaded projected polygons.
 
 import { pixelText } from './pixelText';
+import { pixelTypeWidth, pxText } from './pixelFont';
 import { cupLook, DRINK_INK, drawStyledCup } from './cups';
 import { controllerOf, type GameConfig } from '../config';
 import { leadSide } from '../game/controllers';
@@ -19,7 +20,7 @@ import { project, teamCamera, type Camera } from './camera';
 import { suitSprite } from '../core/spacesuit';
 import { drawMoon } from './moon3d';
 import { drawBasement, drawTableAt } from './basement3d';
-import { disc, IDENTITY, line, ring, screenEllipse } from './prims';
+import { disc, IDENTITY, ring, screenEllipse } from './prims';
 import { crispLayer, pixelDither, pixelRing } from './crisp';
 import { SPIN_LABELS } from '../game/shot';
 import type { View } from './renderer';
@@ -419,7 +420,7 @@ function drawScene(b: CanvasRenderingContext2D, h: CanvasRenderingContext2D, f: 
     if (cup.state === 'removed') continue;
     const wob = game.cupWobble(cup.team, cup.id);
     const shown = wob.dx || wob.dy ? { ...cup, x: cup.x + wob.dx, y: cup.y + wob.dy } : cup;
-    items.push({ depth: depthOf({ x: cup.x, y: cup.y, z: 0 }), draw: () => drawCupCrisp(h, theme, cfg, ch, shown, cup === penaltyCup, game.time) });
+    items.push({ depth: depthOf({ x: cup.x, y: cup.y, z: 0 }), draw: () => drawCupCrisp(h, theme, cfg, ch, shown, cup === penaltyCup, game.time, cupMotion(game, cup)) });
   }
   if (ball.status !== 'sunk' && !hidden) items.push({ depth: depthOf(ball.pos), draw: () => drawBall(h, theme, cfg, ch, game.ballShown(), ball.vel, ball.fx, out) });
   items.sort((a, c) => c.depth - a.depth);
@@ -452,11 +453,19 @@ function drawPerson(b: CanvasRenderingContext2D, theme: Theme, game: Game, cam: 
   if (hgt <= 0) return;
   const teamCol = p.team === 'A' ? theme.colors.teamA : theme.colors.teamB;
   disc(b, cam, { ...feet, z: feet.z + 0.002 }, 0.24, theme.room.personShadow, 16);
-  // Floor ring in the team color; yellow, with a pulse, when it is this player's turn.
-  ring(b, cam, feet, 0.28, active ? theme.colors.activeRing : teamCol, active ? 2 : 1, 20);
-  if (active) {
-    const pulse = 0.5 + 0.5 * Math.sin(game.time * 9);
-    ring(b, cam, feet, 0.33 + pulse * 0.06, theme.colors.activeRing, 1, 20);
+  // Floor ring in pixels: the team color with an ink rim; gold, thicker and with a second ring that
+  // steps outward, when it's this player's turn.
+  const fe = screenEllipse(cam, { ...feet, z: feet.z + 0.002 }, 0.28);
+  if (fe) {
+    const ink = theme.colors.ballOutline;
+    const col = active ? theme.colors.activeRing : teamCol;
+    pixelRing(b, fe.x, fe.y, fe.rx + 1, fe.ry + 1, active ? 4 : 3, ink);
+    pixelRing(b, fe.x, fe.y, fe.rx, fe.ry, active ? 2 : 1, col);
+    if (active) {
+      const step = Math.floor(game.time * 6) % 3;
+      const k = 1.12 + step * 0.06;
+      pixelRing(b, fe.x, fe.y, fe.rx * k, fe.ry * k, 1, theme.colors.activeRing);
+    }
   }
   if (!raw) {
     b.fillStyle = teamCol;
@@ -545,13 +554,11 @@ function drawTimingRings(b: CanvasRenderingContext2D, theme: Theme, game: Game, 
   const pos = game.ball.pos;
   const c = project(cam, { ...pos, z: pos.z + game.cfg.physics.ballRadius });
   if (!c) return;
-  const circle = (r: number, col: string, w: number) => {
-    b.strokeStyle = col;
-    b.lineWidth = w;
-    b.beginPath();
-    b.arc(Math.round(c.x) + 0.5, Math.round(c.y) + 0.5, Math.max(1, r), 0, Math.PI * 2);
-    b.stroke();
-  };
+  // Pixel rings traced on the pixel grid: the fixed target ring (ink and white) and the ring closing
+  // in (ink and its color), with four corner ticks that snap in as it closes.
+  const cx = Math.round(c.x) + 0.5;
+  const cy = Math.round(c.y) + 0.5;
+  const ink = theme.colors.ballOutline;
   for (const team of ['A', 'B'] as TeamId[]) {
     const cue = game.timingCue(team);
     if (!cue) continue;
@@ -560,12 +567,27 @@ function drawTimingRings(b: CanvasRenderingContext2D, theme: Theme, game: Game, 
     const target = Math.max(5, game.cfg.physics.ballRadius * c.scale + 4);
     const early = Math.min(1, Math.max(0, -offset) / (w * 2.5));
     const late = Math.max(0, offset) / w;
-    const radius = target + early * 18 - late * (target - 2);
-    const col = Math.abs(offset) <= w * 0.25 ? theme.colors.good : offset > 0 ? theme.colors.bad : theme.colors.activeRing;
-    circle(target, theme.colors.ballOutline, 3);
-    circle(target, theme.colors.text, 1);
-    circle(radius, theme.colors.ballOutline, 4);
-    circle(radius, col, 2);
+    const radius = Math.max(2, target + early * 18 - late * (target - 2));
+    const sweet = Math.abs(offset) <= w * 0.25;
+    const col = sweet ? theme.colors.good : offset > 0 ? theme.colors.bad : theme.colors.activeRing;
+    pixelRing(b, cx, cy, target + 1, target + 1, 3, ink);
+    pixelRing(b, cx, cy, target, target, 1, '#ffffff');
+    pixelRing(b, cx, cy, radius + 1, radius + 1, 4, ink);
+    pixelRing(b, cx, cy, radius, radius, 2, col);
+    // In the sweet spot the target ring glows (a dithered fill) so the moment reads at a glance.
+    if (sweet) {
+      const a0 = b.globalAlpha;
+      b.globalAlpha = a0 * 0.55;
+      pixelDither(b, cx, cy, target - 1, target - 1, theme.colors.good, Math.floor(game.time * 30) % 2);
+      b.globalAlpha = a0;
+    }
+    const d = Math.round(radius * 0.72) + 2;
+    for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+      b.fillStyle = ink;
+      b.fillRect(Math.round(cx + sx * d) - 2, Math.round(cy + sy * d) - 2, 4, 4);
+      b.fillStyle = col;
+      b.fillRect(Math.round(cx + sx * d) - 1, Math.round(cy + sy * d) - 1, 2, 2);
+    }
   }
 }
 
@@ -676,30 +698,27 @@ function drawAimBeacon(h: CanvasRenderingContext2D, theme: Theme, game: Game, ca
   const foot = project(cam, { x: t.x, y: t.y, z: 0.003 });
   const top = project(cam, { x: t.x, y: t.y, z: cfg.physics.cupHeight + 0.05 });
   if (!foot || !top) return;
-  const a0 = h.globalAlpha;
-  // A faint dark core under the colored line keeps it readable over clear cups and light drinks.
-  h.lineCap = 'round';
-  h.globalAlpha = a0 * 0.25;
-  h.strokeStyle = theme.colors.ink;
-  h.lineWidth = 3;
-  h.beginPath();
-  h.moveTo(foot.x, foot.y);
-  h.lineTo(top.x, top.y);
-  h.stroke();
-  h.globalAlpha = a0 * (locked ? 0.7 : 0.5);
-  h.strokeStyle = col;
-  h.lineWidth = 1.5;
-  h.beginPath();
-  h.moveTo(foot.x, foot.y);
-  h.lineTo(top.x, top.y);
-  h.stroke();
-  h.globalAlpha = a0 * 0.8;
+  // Pixel art like the aim marker: a dashed column of team-color pixels with ink sides (the dashes
+  // climb), from the marker up past the rims, topped with a small reticle.
+  const ink = theme.colors.ballOutline;
+  const x = Math.round(foot.x);
+  const y0 = Math.round(top.y);
+  const y1 = Math.round(foot.y);
+  const step = Math.floor(game.time * 18) % 4;
+  for (let y = y0 + 4; y < y1 - 2; y++) {
+    if ((y + step) % 4 >= 2) continue;
+    h.fillStyle = ink;
+    h.fillRect(x - 1, y, 3, 1);
+    h.fillStyle = col;
+    h.fillRect(x, y, 1, 1);
+  }
+  const rr = locked ? 3 : 4 + (Math.floor(game.time * 6) % 2);
+  pixelRing(h, x + 0.5, y0 + 0.5, rr + 1, rr + 1, 3, ink);
+  pixelRing(h, x + 0.5, y0 + 0.5, rr, rr, 1, col);
+  h.fillStyle = ink;
+  h.fillRect(x - 1, y0 - 1, 3, 3);
   h.fillStyle = col;
-  h.beginPath();
-  h.arc(top.x, top.y, 2.5, 0, Math.PI * 2);
-  h.fill();
-  h.globalAlpha = a0;
-  h.lineCap = 'butt';
+  h.fillRect(x, y0, 1, 1);
 }
 
 /**
@@ -715,60 +734,108 @@ function drawCupFx(h: CanvasRenderingContext2D, theme: Theme, game: Game, cam: C
   const r = cfg.cups.diameter / 2;
   const F = theme.fx;
   const drink = DRINK_INK[cupLook().drink];
+  const ink = theme.colors.ballOutline;
+  /** A square of pixels with an ink rim. */
+  const dot = (x: number, y: number, s: number, col: string) => {
+    const px = Math.round(x);
+    const py = Math.round(y);
+    h.fillStyle = ink;
+    h.fillRect(px - 1, py - 1, s + 2, s + 2);
+    h.fillStyle = col;
+    h.fillRect(px, py, s, s);
+  };
   for (const f of game.cupFx) {
     const t = game.time - f.time;
+    const rim = project(cam, { x: f.x, y: f.y, z: H });
+    if (!rim) continue;
+    const u = Math.max(1, Math.round(rim.scale * 0.006));
     if (f.kind === 'hit') {
-      if (t > 0.35) continue;
-      // Short white impact streaks out from the rim.
-      const k = t / 0.35;
-      h.globalAlpha = 1 - k;
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2 + 0.3;
-        const r0 = r * (1.1 + k * 0.6);
-        const r1 = r * (1.45 + k * 0.9);
-        line(h, cam, { x: f.x + Math.cos(a) * r0, y: f.y + Math.sin(a) * r0, z: H }, { x: f.x + Math.cos(a) * r1, y: f.y + Math.sin(a) * r1, z: H + 0.01 }, F.impact, 2);
+      if (t > 0.45) continue;
+      // An arcade impact: a pixel star bursting from the rim (white, then yellow), a flash ring, drops sloshing out.
+      const k = t / 0.45;
+      if (k < 0.25) {
+        const e = screenEllipse(cam, { x: f.x, y: f.y, z: H }, r * (1.1 + k * 2));
+        if (e) {
+          pixelRing(h, e.x, e.y, e.rx + 1, e.ry + 1, 3, ink);
+          pixelRing(h, e.x, e.y, e.rx, e.ry, 1, '#fff6cc');
+        }
       }
-      h.globalAlpha = 1;
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + 0.2;
+        const d = (4 + k * 18) * u;
+        const s = (i % 2 ? 1 : 2) * u * (k < 0.5 ? 2 : 1);
+        dot(rim.x + Math.cos(a) * d - s / 2, rim.y + Math.sin(a) * d * 0.6 - s / 2 - 2 * u, s, k < 0.4 ? '#ffffff' : '#ffd84a');
+      }
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2 + 0.8;
+        const z = H + 1.1 * t - 6 * t * t;
+        const p = project(cam, { x: f.x + Math.cos(a) * 0.25 * t, y: f.y + Math.sin(a) * 0.25 * t, z });
+        if (p && z > 0) dot(p.x, p.y, u * 2, i % 2 ? drink.drop : drink.dropLight);
+      }
       continue;
     }
-    // Sink.
+    // Sink: a white flash, a pixel shockwave over the table, a fountain of drink and a star burst.
     if (t > 1.1) continue;
     const k = t / 1.1;
-    h.globalAlpha = Math.max(0, 1 - k);
-    ring(h, cam, { x: f.x, y: f.y, z: 0.002 }, r * (1.2 + k * 3.5), F.splashRing, 2, 28);
-    ring(h, cam, { x: f.x, y: f.y, z: 0.002 }, r * (1 + k * 2.2), F.splashRing, 1, 28);
+    if (t < 0.1) {
+      const e = screenEllipse(cam, { x: f.x, y: f.y, z: H }, r * 1.6);
+      if (e) pixelDither(h, e.x, e.y, e.rx, e.ry, '#ffffff', 0);
+    }
+    for (const [lag, spread] of [[0, 4], [0.12, 2.6]] as const) {
+      const kk = Math.max(0, (t - lag) / (1.1 - lag));
+      if (kk <= 0 || kk >= 1) continue;
+      const e = screenEllipse(cam, { x: f.x, y: f.y, z: 0.002 }, r * (1.2 + kk * spread));
+      if (!e) continue;
+      h.globalAlpha = 1 - kk;
+      pixelRing(h, e.x, e.y, e.rx + 1, e.ry + 1, 3, ink);
+      pixelRing(h, e.x, e.y, e.rx, e.ry, 1, F.splashRing);
+      h.globalAlpha = 1;
+    }
     let seed = (f.x * 1000 + f.y * 37) | 0 || 7;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < 30; i++) {
       const a = rnd() * Math.PI * 2;
-      const sp = 0.25 + rnd() * 0.55;
-      const up = 0.9 + rnd() * 1.1;
-      const z = H + up * t - 3.2 * t * t;
+      const sp = 0.2 + rnd() * 0.5;
+      const up = 1.1 + rnd() * 1.3;
+      const z = H + up * t - 3.4 * t * t;
       if (z < 0) continue;
       const p = project(cam, { x: f.x + Math.cos(a) * sp * t, y: f.y + Math.sin(a) * sp * t, z });
       if (!p) continue;
-      const s = Math.max(1, Math.round(p.scale * 0.012));
-      h.fillStyle = i % 3 ? drink.drop : drink.dropLight;
-      h.fillRect(Math.round(p.x), Math.round(p.y), s, s);
+      dot(p.x, p.y, Math.max(1, Math.round(p.scale * 0.012)), i % 3 ? drink.drop : drink.dropLight);
     }
-    h.globalAlpha = 1;
+    if (t < 0.5) {
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        const d = (6 + k * 60) * u;
+        dot(rim.x + Math.cos(a) * d, rim.y + Math.sin(a) * d * 0.55 - 4 * u, u * (i % 2 ? 2 : 3), i % 2 ? '#ffffff' : '#7fe3ff');
+      }
+    }
   }
-  // While a save is on: the hit cup pulses red, with a "!" over it.
+  // While a save is on: a pulsing red pixel ring at the cup's foot and a bouncing "!" sign over it.
   const risk = game.engine.peek().rally?.cupAtRisk;
   if (risk) {
     const cup = game.engine.peek().cups[risk.team].find((c) => c.id === risk.cupId);
     if (cup && cup.state !== 'removed') {
       const pulse = 0.5 + 0.5 * Math.sin(game.time * 14);
-      ring(h, cam, { x: cup.x, y: cup.y, z: 0.003 }, r * (1.25 + pulse * 0.2), F.danger, 2, 28);
-      ring(h, cam, { x: cup.x, y: cup.y, z: H + 0.004 }, r * 1.05, F.danger, 1, 28);
-      const top = project(cam, { x: cup.x, y: cup.y, z: H + 0.1 + pulse * 0.015 });
+      const e = screenEllipse(cam, { x: cup.x, y: cup.y, z: 0.003 }, r * (1.25 + pulse * 0.25));
+      if (e) {
+        pixelRing(h, e.x, e.y, e.rx + 1, e.ry + 1, 3, ink);
+        pixelRing(h, e.x, e.y, e.rx, e.ry, 1, F.danger);
+      }
+      const bounce = Math.abs(Math.sin(game.time * 9)) * 0.02;
+      const top = project(cam, { x: cup.x, y: cup.y, z: H + 0.1 + bounce });
       if (top) {
         const s = Math.max(2, Math.round(top.scale * 0.012));
-        h.fillStyle = theme.colors.ballOutline;
-        h.fillRect(Math.round(top.x) - s, Math.round(top.y) - s * 5, s * 3, s * 6 + s * 2);
-        h.fillStyle = F.danger;
-        h.fillRect(Math.round(top.x) - Math.floor(s / 2), Math.round(top.y) - s * 4, s * 2, s * 4);
-        h.fillRect(Math.round(top.x) - Math.floor(s / 2), Math.round(top.y) + s, s * 2, s * 2);
+        const x = Math.round(top.x);
+        const y = Math.round(top.y);
+        // A red sign with an ink rim and a white "!".
+        h.fillStyle = ink;
+        h.fillRect(x - s * 2 - 1, y - s * 6 - 1, s * 5 + 2, s * 9 + 2);
+        h.fillStyle = Math.floor(game.time * 10) % 2 ? F.danger : '#ff7a6a';
+        h.fillRect(x - s * 2, y - s * 6, s * 5, s * 9);
+        h.fillStyle = '#ffffff';
+        h.fillRect(x, y - s * 5, s, s * 4);
+        h.fillRect(x, y, s, s);
       }
     }
   }
@@ -795,19 +862,31 @@ function drawCelebrations3D(b: CanvasRenderingContext2D, theme: Theme, game: Gam
   }
 }
 
-/** A flat label pill: dark (or colored) fill with a 1px darker edge, text centered. */
-function pill(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, fill: string, ink: string, edge = 'rgba(0,0,0,0.6)', bounds?: [number, number]): void {
-  const w = Math.ceil(ctx.measureText(text).width) + 12;
+/**
+ * A name tag as a pixel badge: a notched ink frame, a dark (or colored) fill with a lit top row,
+ * and the text in the pixel font (letters it lacks fall back to the regular font).
+ */
+function pill(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, fill: string, ink: string, edge = '#0d0a08', bounds?: [number, number]): void {
+  const S = 2;
+  const tw = pixelTypeWidth(text, S);
+  const w = Math.ceil(tw) + 16;
+  const h = 20;
   if (bounds) x = Math.max(bounds[0] + 8 + w / 2, Math.min(bounds[1] - 8 - w / 2, x));
   const x0 = Math.round(x - w / 2);
-  const y0 = Math.round(y - 9);
-  ctx.fillStyle = edge;
-  ctx.fillRect(x0 - 1, y0 - 1, w + 2, 20);
+  const y0 = Math.round(y - h / 2);
+  ctx.fillStyle = edge === 'rgba(0,0,0,0.6)' ? '#0d0a08' : edge;
+  ctx.fillRect(x0 + 2, y0 - 2, w - 4, h + 4);
+  ctx.fillRect(x0, y0, w, h);
   ctx.fillStyle = fill;
-  ctx.fillRect(x0, y0, w, 18);
-  ctx.fillStyle = ink;
-  ctx.fillText(text, x0 + w / 2, y0 + 10);
+  ctx.fillRect(x0 + 2, y0 + 2, w - 4, h - 4);
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  ctx.fillRect(x0 + 2, y0 + 2, w - 4, 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.fillRect(x0 + 2, y0 + h - 4, w - 4, 2);
+  pxText(ctx, text, x0 + w / 2, y0 + h / 2, S, { top: ink, bottom: ink, outline: null, shadow: 'rgba(0,0,0,0.45)' }, 'center', w - 8, theme0Font, ink);
 }
+/** The regular font for letters the pixel font lacks (set from the theme each frame). */
+let theme0Font = 'bold 13px monospace';
 
 /** How long (game seconds) a hit callout stays up. */
 const FEEDBACK_LIFE = 1.1;
@@ -879,6 +958,7 @@ function drawHitCallout(ctx: CanvasRenderingContext2D, theme: Theme, fb: NonNull
 
 /** Crisp full-resolution names, turn tags and timing feedback over the scaled-up scene. */
 function drawLabels(ctx: CanvasRenderingContext2D, theme: Theme, game: Game, vp: Viewport): void {
+  theme0Font = theme.fonts.label;
   const k = vp.w / vp.buf.width;
   const st = game.engine.peek();
   const c = theme.colors;
@@ -997,11 +1077,52 @@ function drawLabels(ctx: CanvasRenderingContext2D, theme: Theme, game: Game, vp:
 }
 
 let cupTmpC: HTMLCanvasElement | null = null;
+
+/** How a cup moves right now: a jolt when the ball hits it, a tremble while it's at risk, a bounce as it's sunk. */
+export interface CupMotion {
+  /** Tilt (radians), about the cup's base. */
+  rot: number;
+  /** Lift (screen pixels, up). */
+  lift: number;
+  /** Squash and stretch. */
+  sx: number;
+  sy: number;
+  /** Outline color (rgb), when it should stand out. */
+  ink?: readonly number[];
+}
+const STILL: CupMotion = { rot: 0, lift: 0, sx: 1, sy: 1 };
+
+function cupMotion(game: Game, cup: Cup): CupMotion {
+  const st = game.engine.peek();
+  const risk = st.rally?.cupAtRisk;
+  const hit = game.cupFx.find((f) => f.kind === 'hit' && f.team === cup.team && f.cupId === cup.id && game.time - f.time < 0.7);
+  let m: CupMotion = STILL;
+  if (hit) {
+    const t = game.time - hit.time;
+    const k = 1 - t / 0.7;
+    // Knocked: a sharp tip that rocks back and forth and settles, a little hop, a squash on landing.
+    const dir = (cup.id.length + cup.team.charCodeAt(0)) % 2 ? 1 : -1;
+    m = {
+      rot: dir * 0.32 * k * k * Math.sin(t * 34),
+      lift: Math.max(0, Math.sin(Math.min(1, t / 0.22) * Math.PI)) * 5 * k,
+      sx: 1 + 0.12 * k * Math.sin(t * 40),
+      sy: 1 - 0.12 * k * Math.sin(t * 40),
+    };
+  }
+  if (risk && risk.team === cup.team && risk.cupId === cup.id) {
+    // At risk (a save is on): it trembles and its outline flashes red.
+    const flash = Math.floor(game.time * 10) % 2 === 0;
+    m = { ...m, rot: m.rot + 0.07 * Math.sin(game.time * 52), ink: flash ? [235, 40, 40] : [255, 210, 80] };
+  }
+  return m;
+}
+
 /**
  * A cup as pixel art: drawn on its own small canvas, given hard edges and a one-pixel ink outline
- * (crispLayer), then placed. Each cup outlined on its own keeps the cups in a rack apart.
+ * (crispLayer), then placed, tilted and squashed by its motion. Each cup outlined on its own keeps
+ * the cups in a rack apart.
  */
-function drawCupCrisp(h: CanvasRenderingContext2D, theme: Theme, cfg: GameConfig, cam: Camera, cup: Cup, selected: boolean, time: number): void {
+function drawCupCrisp(h: CanvasRenderingContext2D, theme: Theme, cfg: GameConfig, cam: Camera, cup: Cup, selected: boolean, time: number, motion: CupMotion = STILL): void {
   const r = cfg.cups.diameter / 2;
   const H = cfg.physics.cupHeight;
   const top = screenEllipse(cam, { x: cup.x, y: cup.y, z: H }, r * (selected ? 1.75 : 1.15));
@@ -1026,9 +1147,22 @@ function drawCupCrisp(h: CanvasRenderingContext2D, theme: Theme, cfg: GameConfig
   t.setTransform(1, 0, 0, 1, -x0, -y0);
   drawCup(t, theme, cfg, cam, cup, selected, time);
   t.setTransform(1, 0, 0, 1, 0, 0);
-  // Small, far cups get a lighter outline (a full one would swamp them).
-  crispLayer(t, w, hh, Math.round(Math.max(60, Math.min(200, (top.rx - 4) * 30))));
-  h.drawImage(cupTmp, 0, 0, w, hh, x0, y0, w, hh);
+  // Small, far cups get a lighter outline (a full one would swamp them); a cup in danger a colored one.
+  crispLayer(t, w, hh, motion.ink ? 255 : Math.round(Math.max(60, Math.min(200, (top.rx - 4) * 30))), motion.ink);
+  if (motion === STILL || (!motion.rot && !motion.lift && motion.sx === 1 && motion.sy === 1)) {
+    h.drawImage(cupTmp, 0, 0, w, hh, x0, y0, w, hh);
+    return;
+  }
+  // Moving: about the middle of its base.
+  const bx = Math.round(bot.x);
+  const by = Math.round(bot.y);
+  h.save();
+  h.imageSmoothingEnabled = false;
+  h.translate(bx, by - motion.lift);
+  h.rotate(motion.rot);
+  h.scale(motion.sx, motion.sy);
+  h.drawImage(cupTmp, 0, 0, w, hh, x0 - bx, y0 - by, w, hh);
+  h.restore();
 }
 
 /** A cup in the player's chosen look (render/cups.ts), with the penalty-pick ring when selected. */
@@ -1047,44 +1181,40 @@ function drawBall(h: CanvasRenderingContext2D, theme: Theme, cfg: GameConfig, ca
   const c = project(cam, { ...pos, z: pos.z + cfg.physics.ballRadius });
   if (!c) return;
   const r = Math.max(1.5, cfg.physics.ballRadius * c.scale);
-  if (out) {
-    // Headed off the table: a fading red trail behind the ball.
-    for (let i = 5; i >= 1; i--) {
-      const k = i * 0.028;
+  const ink = theme.colors.ballOutline;
+  const cx = Math.round(c.x) + 0.5;
+  const cy = Math.round(c.y) + 0.5;
+  /** Pixel squares along the ball's recent path (a trail), fading toward the tail. */
+  const trail = (n: number, gap: number, col: string, size: (i: number) => number) => {
+    for (let i = n; i >= 1; i--) {
+      const k = i * gap;
       const g = project(cam, { x: pos.x - vel.x * k, y: pos.y - vel.y * k, z: pos.z - vel.z * k + cfg.physics.ballRadius });
       if (!g) continue;
-      h.globalAlpha = 0.85 - i * 0.14;
-      h.fillStyle = theme.fx.danger;
-      h.beginPath();
-      h.arc(g.x, g.y, Math.max(1.2, r * (1.05 - i * 0.1)), 0, Math.PI * 2);
-      h.fill();
+      const s = Math.max(1, Math.round(size(i)));
+      h.globalAlpha = Math.max(0.15, 1 - i / (n + 1));
+      h.fillStyle = ink;
+      h.fillRect(Math.round(g.x - s / 2) - 1, Math.round(g.y - s / 2) - 1, s + 2, s + 2);
+      h.fillStyle = col;
+      h.fillRect(Math.round(g.x - s / 2), Math.round(g.y - s / 2), s, s);
     }
     h.globalAlpha = 1;
+  };
+  const speed = Math.hypot(vel.x, vel.y, vel.z);
+  if (out) trail(5, 0.028, theme.fx.danger, (i) => r * (1.6 - i * 0.2));
+  else {
+    // Spin leaves a streak in its color; a fast ball throws a few white sparks.
+    const spin = fx.topspin > 0.05 ? theme.colors.spinTop : fx.topspin < -0.05 ? theme.colors.spinBack : Math.abs(fx.sideKick) > 0.01 ? theme.colors.spinSide : null;
+    if (spin) trail(4, 0.018, spin, (i) => r * (1.5 - i * 0.25));
+    else if (speed > 4.2) trail(3, 0.014, '#fff6cc', (i) => r * (1.1 - i * 0.25));
   }
-  const spin = fx.topspin > 0.05 ? theme.colors.spinTop : fx.topspin < -0.05 ? theme.colors.spinBack : Math.abs(fx.sideKick) > 0.01 ? theme.colors.spinSide : null;
-  if (spin) {
-    const tail = project(cam, { x: pos.x - vel.x * 0.06, y: pos.y - vel.y * 0.06, z: pos.z - vel.z * 0.06 + cfg.physics.ballRadius });
-    if (tail) {
-      h.strokeStyle = spin;
-      h.lineWidth = Math.max(2, r * 0.8);
-      h.beginPath();
-      h.moveTo(tail.x, tail.y);
-      h.lineTo(c.x, c.y);
-      h.stroke();
-    }
+  // The ball: a pixel disc with an ink rim, a shaded lower right and a bright shine.
+  pixelRing(h, cx, cy, r + 1, r + 1, r + 1, ink);
+  pixelRing(h, cx, cy, r, r, r, theme.colors.ball);
+  if (r >= 2.5) {
+    h.fillStyle = theme.cup.ballShade;
+    h.fillRect(Math.round(cx), Math.round(cy + r * 0.3), Math.max(1, Math.round(r * 0.6)), Math.max(1, Math.round(r * 0.5)));
+    h.fillRect(Math.round(cx + r * 0.3), Math.round(cy), Math.max(1, Math.round(r * 0.5)), Math.max(1, Math.round(r * 0.6)));
   }
-  h.fillStyle = theme.colors.ballOutline;
-  h.beginPath();
-  h.arc(c.x, c.y, r + 1, 0, Math.PI * 2);
-  h.fill();
-  h.fillStyle = theme.colors.ball;
-  h.beginPath();
-  h.arc(c.x, c.y, r, 0, Math.PI * 2);
-  h.fill();
-  h.fillStyle = theme.cup.ballShade;
-  h.beginPath();
-  h.arc(c.x + r * 0.25, c.y + r * 0.25, r * 0.75, -0.2, Math.PI * 0.9);
-  h.fill();
   h.fillStyle = theme.colors.ballShine;
-  h.fillRect(Math.round(c.x - r * 0.45), Math.round(c.y - r * 0.5), Math.max(1, Math.round(r * 0.4)), Math.max(1, Math.round(r * 0.3)));
+  h.fillRect(Math.round(cx - r * 0.55), Math.round(cy - r * 0.55), Math.max(1, Math.round(r * 0.45)), Math.max(1, Math.round(r * 0.45)));
 }

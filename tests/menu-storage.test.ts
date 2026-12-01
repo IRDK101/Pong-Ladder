@@ -155,7 +155,7 @@ describe('pre-game menu', () => {
     m.focus('gMore');
     expect(m.activate()).toBeNull();
     expect(m.open).toBe('gMore');
-    expect(m.rows().map((r) => r.id)).toEqual(['careerToggle', 'collection', 'gMatch', 'gPlay', 'gMore', 'characters', 'account', 'leaderboard', 'help', 'settings', 'install', 'mobile']);
+    expect(m.rows().map((r) => r.id)).toEqual(['careerToggle', 'collection', 'gMatch', 'gPlay', 'gMore', 'characters', 'account', 'leaderboard', 'help', 'settings', 'mobile']);
     expect(m.current).toBe('gMore');
     m.activate();
     expect(m.open).toBeNull();

@@ -203,14 +203,14 @@ type Group = { id: GroupId; title: string; ids: RowId[] };
 const FREE_GROUPS: Group[] = [
   { id: 'gMatch', title: 'MATCH', ids: ['players', 'cpu', 'playingAs', 'table', 'speed', 'rules'] },
   { id: 'gPlay', title: 'PLAY', ids: ['quick', 'draft', 'online'] },
-  { id: 'gMore', title: 'MORE', ids: ['characters', 'account', 'leaderboard', 'help', 'settings', 'install', 'mobile'] },
+  { id: 'gMore', title: 'MORE', ids: ['characters', 'account', 'leaderboard', 'help', 'settings', 'mobile'] },
 ];
 /** Road to Masters: the career, the table it's played on, and the rest. */
 const CAREER_GROUPS: Group[] = [
   { id: 'gCareer', title: 'CAREER', ids: ['cNext', 'cLadder', 'cPlayer'] },
   // No Speed row: the ball's pace is set by how far up the road you are.
   { id: 'gMatch', title: 'MATCH', ids: ['table'] },
-  { id: 'gMore', title: 'MORE', ids: ['account', 'leaderboard', 'help', 'settings', 'install', 'mobile'] },
+  { id: 'gMore', title: 'MORE', ids: ['account', 'leaderboard', 'help', 'settings', 'mobile'] },
 ];
 /** The groups on screen now (one menu per page, like openGroup). */
 let GROUPS: Group[] = FREE_GROUPS;
@@ -223,6 +223,8 @@ const ROW_H: Partial<Record<RowId, number>> = { cNext: 48, cLadder: 36, cPlayer:
 /** The open group, shared by the layout (one menu per page). */
 let openGroup: GroupId | null = 'gPlay';
 
+/** Whether the Get the app card is on the home screen (set from the menu each frame). */
+let appCardShown = false;
 /** The big title is 96×50 art (bigLogo) drawn at a whole-number scale. */
 const LOGO_H = 50;
 
@@ -231,9 +233,9 @@ const LOGO_H = 50;
  * switch and the Collection card, spread evenly down the same column height as the groups on the
  * right, so both sides line up. Tall screens stack the three at the top instead.
  */
-function leftStack(kind: MenuKind, car: boolean): { title: Box; scale: number; toggle: Box; collection: Box } {
+function leftStack(kind: MenuKind, car: boolean, app = appCardShown): { title: Box; scale: number; toggle: Box; collection: Box; app: Box } {
   if (kind === 'portrait') {
-    return { title: { x: PX, y: car ? 14 : 24, w: PW, h: 200 }, scale: 4, toggle: { x: PX + 16, y: 262, w: PW - 32, h: 44 }, collection: { x: PX + 16, y: 326, w: PW - 32, h: 38 } };
+    return { title: { x: PX, y: car ? 14 : 24, w: PW, h: 200 }, scale: 4, toggle: { x: PX + 16, y: 262, w: PW - 32, h: 44 }, collection: { x: PX + 16, y: 326, w: PW - 32, h: 38 }, app: { x: PX + 16, y: 374, w: PW - 32, h: 34 } };
   }
   const short = kind === 'short';
   const col = short ? { top: 6, bottom: 432 } : { top: 10, bottom: 652 };
@@ -243,15 +245,21 @@ function leftStack(kind: MenuKind, car: boolean): { title: Box; scale: number; t
   const titleH = LOGO_H * scale + (car ? (short ? 34 : 44) : 0);
   const toggleH = short ? 40 : 70;
   const collH = short ? 38 : 104;
+  const appH = app ? (short ? 30 : 46) : 0;
+  const gaps = app ? 3 : 2;
   // A close-knit block (gaps kept small), centered on the same height as the groups on the right.
-  const free = col.bottom - col.top - titleH - toggleH - collH;
-  const gap = Math.max(8, Math.min(short ? 18 : 30, free / 4));
-  let y = col.top + (free - gap * 2) / 2;
+  const free = col.bottom - col.top - titleH - toggleH - collH - appH;
+  const gap = Math.max(8, Math.min(short ? 14 : 26, free / (gaps + 2)));
+  let y = col.top + (free - gap * gaps) / 2;
   const title = { x, y, w, h: titleH };
   y += titleH + gap;
   const toggle = { x, y, w, h: toggleH };
   y += toggleH + gap;
-  return { title, scale, toggle, collection: { x, y, w, h: collH } };
+  const collection = { x, y, w, h: collH };
+  y += collH + gap;
+  // The Get the app card: smaller, under the Collection card.
+  const aw = Math.round(w * 0.7);
+  return { title, scale, toggle, collection, app: { x: x + Math.round((w - aw) / 2), y, w: aw, h: appH } };
 }
 
 /** Where everything sits for a layout, with `open` expanded. Rows of closed groups have no box. */
@@ -265,6 +273,7 @@ function layoutFor(kind: MenuKind, open: GroupId | null): Partial<Record<RowId, 
   const left = leftStack(kind, car);
   out.careerToggle = left.toggle;
   out.collection = left.collection;
+  out.install = left.app;
   const short = kind === 'short';
   const HH = short ? 62 : kind === 'portrait' ? 76 : 112;
   const gap = short ? 8 : 12;
@@ -351,26 +360,27 @@ const GROUP_LOOK: Record<GroupId, { ink: keyof typeof INK; color: string; icon: 
     ],
   },
   // A paddle hitting a ball.
+  // A Dartmouth paddle: a round blade with the handle cut off flush (the wood shows along the cut), and a ball.
   gPlay: {
     ink: 'gold',
     color: '#ffd166',
     icon: [
-      '...........kkk..',
-      '..........kWWgk.',
-      '..kkkkk...kWWWk.',
-      '.kRrrrrk...kkk..',
-      'kRrrgggrk.......',
-      'kRrgrrrrk.......',
-      'kRrgrrrrk.......',
-      'kRRrrrrrk.......',
-      '.kRRrrrk........',
-      '..kkkkkbk.......',
-      '.......kbBk.....',
-      '........kbBk....',
-      '.........kbBk...',
-      '..........kbBk..',
-      '...........kbk..',
-      '............k...',
+      '..........kkk...',
+      '.........kWWgk..',
+      '.........kWWWk..',
+      '....kkkkk.kkk...',
+      '..kkRrrrrkk.....',
+      '.kRrrrgggrrk....',
+      '.kRrrgrrrrrk....',
+      'kRrrgrrrrrrrk...',
+      'kRrrgrrrrrrrk...',
+      'kRrrrrrrrrrrk...',
+      'kRRrrrrrrrrrk...',
+      '.kRRrrrrrrrk....',
+      '.kRRRrrrrrrk....',
+      '..kbbbbbbbk.....',
+      '..kBBBBBBBk.....',
+      '..kkkkkkkkk.....',
     ],
   },
   // A gear: characters, profile, settings and the rest.
@@ -644,6 +654,9 @@ export class Menu {
     // On screen: the Collection card, then each group's heading, with the open group's rows under it.
     const byId = new Map(all.map((r) => [r.id, r]));
     const out: MenuRow[] = [byId.get('careerToggle')!, byId.get('collection')!];
+    // The Get the app card under the Collection card (not shown inside the installed app).
+    appCardShown = !!this.appVisible?.();
+    if (appCardShown) out.push(byId.get('install')!);
     for (const g of GROUPS) {
       out.push({ id: g.id, label: g.title, header: true, open: openGroup === g.id, value: this.groupSummary(g.id) });
       if (openGroup === g.id) for (const id of g.ids) out.push(byId.get(id)!);
@@ -655,6 +668,8 @@ export class Menu {
   careerAllowed: () => boolean = () => false;
   /** A word on the app for the Get the app row (installed, or how to get it). */
   appInfo: () => string = () => '';
+  /** Show the Get the app card (not in the installed app). */
+  appVisible: () => boolean = () => false;
   /** The career at a glance (null without a career save). */
   careerInfo: () => { next: string; rung: number; total: number; level: number; points: number } | null = () => null;
   /** Career mode was on when the settings were saved (put back once the account says it's allowed). */
@@ -1362,14 +1377,15 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
   };
   // Every row's own box first; then the gold highlight glides over to the selected row.
   for (const row of rows) {
-    if (row.id === 'collection' || row.id === 'careerToggle' || row.header || row === curRow) continue;
+    if (row.id === 'collection' || row.id === 'careerToggle' || row.id === 'install' || row.header || row === curRow) continue;
     const play = row.id === 'quick' || row.id === 'draft' || row.id === 'online';
     ctx.save();
     if (enterRow(row.id)) rowBox(RR[row.id], play ? m.accent : hexA(groupColor(row.id), 0.5), play ? m.rowPlay : m.row);
     ctx.restore();
   }
-  const slid = menu.slide(RR[curRow.id], dt, curRow.id === 'collection' || curRow.id === 'careerToggle');
-  if (curRow.id !== 'collection' && curRow.id !== 'careerToggle' && rowIn(curRow.id) > 0) {
+  const selfDrawn = (id: RowId) => id === 'collection' || id === 'careerToggle' || id === 'install';
+  const slid = menu.slide(RR[curRow.id], dt, selfDrawn(curRow.id));
+  if (!selfDrawn(curRow.id) && rowIn(curRow.id) > 0) {
     const pk = menu.pressAmount(curRow.id, now);
     const sh = pk * 1.5;
     ctx.save();
@@ -1431,6 +1447,11 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
       ctx.restore();
       return;
     }
+    if (row.id === 'install') {
+      drawAppCard(r, on || ht > 0.5);
+      ctx.restore();
+      return;
+    }
     if (ht && !on) {
       // Hover: the row warms up, with an accent bar sliding in on its left edge.
       ctx.fillStyle = `rgba(255, 228, 160, ${0.08 * ht})`;
@@ -1477,6 +1498,42 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
     pxText(ctx, career ? 'Free play' : 'Career mode', tx, mid - (short ? 0 : 6), big, ink);
     if (!short) pxText(ctx, career ? 'Back to free play & online' : 'Road to Masters', tx + 2, mid + 12, 1, INK.dim);
     pxText(ctx, '▶', r.x + r.w - 16, mid, big, ink, 'right');
+  }
+
+  /**
+   * Get the app: a smaller card under the Collection card that flashes for attention, its frame
+   * switching between hot pink and teal with a glow, a pixel phone and a pulsing arrow.
+   */
+  function drawAppCard(r: Box, on: boolean): void {
+    const t = performance.now();
+    const blink = Math.floor(t / 450) % 2 === 0;
+    const col = blink ? '#ff5fb8' : '#4fd6c4';
+    const glow = 0.45 + 0.35 * Math.sin(t / 160);
+    ctx.save();
+    ctx.shadowColor = hexA(col, glow);
+    ctx.shadowBlur = 14;
+    pixelFrame(ctx, r.x, r.y, r.w, r.h, { edge: on ? '#fff1b8' : col, fill: on ? hexA(col, 0.4) : 'rgba(20, 10, 22, 0.92)', accent: col, ink: c.ink });
+    ctx.restore();
+    const mid = r.y + r.h / 2;
+    const u = r.h >= 40 ? 2 : 1;
+    // A pixel phone: ink body, a glowing screen, a home dot.
+    const pw = 9 * u;
+    const ph = 15 * u;
+    const px = r.x + 14;
+    const py = Math.round(mid - ph / 2);
+    ctx.fillStyle = c.ink;
+    ctx.fillRect(px, py, pw, ph);
+    ctx.fillStyle = '#e8e0d0';
+    ctx.fillRect(px + u, py + u, pw - 2 * u, ph - 2 * u);
+    ctx.fillStyle = col;
+    ctx.fillRect(px + 2 * u, py + 2 * u, pw - 4 * u, ph - 6 * u);
+    ctx.fillStyle = c.ink;
+    ctx.fillRect(px + Math.floor(pw / 2) - u, py + ph - 3 * u, 2 * u, u);
+    const tx = px + pw + 12;
+    const ink = blink ? { top: '#ffe3f4', bottom: '#ff5fb8', outline: c.ink, shadow: 'rgba(0,0,0,0.6)' } : INK.teal;
+    pxText(ctx, 'Get the app', tx, mid, u === 2 ? 3 : 2, on ? INK.dark : ink, 'left', r.w - (tx - r.x) - 30);
+    const bob = Math.round(Math.sin(t / 140) * 2);
+    pxText(ctx, '▶', r.x + r.w - 14 + bob, mid, u === 2 ? 2 : 1, on ? INK.dark : ink, 'right');
   }
 
   /** The open drop-down list (Mode or CPU level): every choice at once, the current one starred. */

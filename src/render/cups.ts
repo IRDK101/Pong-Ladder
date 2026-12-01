@@ -118,10 +118,15 @@ function fillEllipse(h: CanvasRenderingContext2D, e: Ell, color: string): void {
 }
 
 /** Draw one cup in the chosen look (shadow, body, drink, rim). */
+/** How wide cups are drawn, against their real size (see drawStyledCup). */
+export const CUP_DRAW_SCALE = 0.9;
+
 export function drawStyledCup(h: CanvasRenderingContext2D, theme: Theme, cfg: Pick<GameConfig, 'cups' | 'physics' | 'table'>, cam: Camera, cup: Pick<Cup, 'x' | 'y' | 'state'>, look: CupLook = current): void {
   const C = theme.cup;
   const ink = DRINK_INK[look.drink];
-  const r = cfg.cups.diameter / 2;
+  // Drawn a touch narrower than the real cup, so with their pixel outlines the cups in a rack
+  // touch at the rims instead of overlapping (where they stand, and how big a target, is unchanged).
+  const r = (cfg.cups.diameter / 2) * CUP_DRAW_SCALE;
   const H = cfg.physics.cupHeight;
   const at = (z: number, rad: number) => screenEllipse(cam, { x: cup.x, y: cup.y, z }, rad);
   const full = cup.state === 'full';

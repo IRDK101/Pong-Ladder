@@ -9,6 +9,7 @@ import { DESIGNS, paintDesign } from './designs';
 import { buildFormation } from '../core/formation';
 import type { Vec3 } from '../core/physics';
 import type { Theme } from '../theme';
+import { drawSideGame, sideGameSunk } from './sideGames';
 import { BAR, BEAMS, BENCH, FIXTURES, FRIDGES, PILLARS, ROOM, ROW_Y, SOFFIT, STAGE, VENUE_ORDER, basementToWorld, tableToBasement, type Paint } from './basement';
 import { project, type Camera } from './camera';
 import { cylinder, disc, trashCan, floorSpecks, line, poly, screenEllipse, shadeHex, stripe, textBitmap, texturedTopFine, xbox, type Xf } from './prims';
@@ -250,7 +251,17 @@ export function drawBasement(b: CanvasRenderingContext2D, theme: Theme, cfg: Gam
     const t = tableToBasement(cfg, v);
     const place: Xf = (p) => xf(t(p));
     const bg = backgroundDesign(v, venue, cfg.design);
-    things.push({ d: depth(t({ x: L / 2, y: W / 2, z: 0 })), draw: () => drawTableAt(b, theme, cfg, cam, v, place, true, bg) });
+    // Characters play their own games at the other tables (render/sideGames.ts): the far players
+    // go behind the table, the near ones and the ball in front of it.
+    const now = performance.now() / 1000;
+    things.push({
+      d: depth(t({ x: L / 2, y: W / 2, z: 0 })),
+      draw: () => {
+        drawSideGame(b, theme, cfg, cam, v, place, now, 'far');
+        drawTableAt(b, theme, cfg, cam, v, place, true, bg, sideGameSunk(v, cfg, now));
+        drawSideGame(b, theme, cfg, cam, v, place, now, 'near');
+      },
+    });
   }
   // The fridges stand behind the bar counter, so they always go first.
   things.push({ d: depth({ x: 0.3, y: ROW_Y, z: 0 }) + 50, draw: () => FRIDGES.forEach((f) => xbox(b, cam, xf, f.x0, f.y0, floorZ, f.x1, f.y1, floorZ + f.h, R.fridgeTop, R.fridge, R.fridgeDark)) });
@@ -596,7 +607,7 @@ function drawChair(b: CanvasRenderingContext2D, theme: Theme, cam: Camera, xf: X
  * its trash-can base, plywood edge, painted top and ski. Scenery tables
  * (not the one being played) also get a set of clear cups at each end.
  */
-export function drawTableAt(h: CanvasRenderingContext2D, theme: Theme, cfg: GameConfig, cam: Camera, venue: Venue, place: Xf, scenery: boolean, design: TableDesign = venue): void {
+export function drawTableAt(h: CanvasRenderingContext2D, theme: Theme, cfg: GameConfig, cam: Camera, venue: Venue, place: Xf, scenery: boolean, design: TableDesign = venue, sunk?: Set<string>): void {
   const V = DESIGNS[design];
   const T = theme.table;
   const { length: L, width: W } = cfg.table;
@@ -612,7 +623,7 @@ export function drawTableAt(h: CanvasRenderingContext2D, theme: Theme, cfg: Game
   stripe(h, cam, { x: 0.04, y: W / 2 }, { x: L - 0.04, y: W / 2 }, 0.01, T.centerLine, place);
   stripe(h, cam, { x: L / 2, y: 0.04 }, { x: L / 2, y: W - 0.04 }, 0.01, T.centerLine, place);
   drawSki(h, theme, cfg, cam, venue, place);
-  if (scenery) for (const team of ['A', 'B'] as const) for (const c of buildFormation(cfg, team)) drawSceneryCup(h, theme, cfg, cam, place({ x: c.x, y: c.y, z: 0 }));
+  if (scenery) for (const team of ['A', 'B'] as const) for (const c of buildFormation(cfg, team)) if (!sunk?.has(`${team}:${c.id}`)) drawSceneryCup(h, theme, cfg, cam, place({ x: c.x, y: c.y, z: 0 }));
 }
 
 /** A simple clear cup with water, for tables in the background. */

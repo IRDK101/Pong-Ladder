@@ -22,6 +22,7 @@ import { applyCareerResult, careerCharacter, careerLadder, careerLevel, careerUn
 import { HELP, SETTINGS, SPEED_STEPS, speedStepOf, Menu, drawEndScreen, drawHelp, drawMenu, menuLayout, rowRect, type MenuAction, type MenuExtras, type MenuKind } from './ui/menu';
 import { playerLevel } from './progress/unlocks';
 import { characterSprite } from './core/sprite';
+import { setSideCast } from './render/sideGames';
 import { AppStore, memoryStore, newMatchRecord, type KeyValueStore, type MatchRecord } from './data/storage';
 import { h, injectStyles, Overlay } from './ui/dom';
 import { CharactersScreen } from './ui/characters';
@@ -40,7 +41,8 @@ import { GameSounds, MUSIC_LEVELS, playMusic, setMusicLevel, setVolume, sfx, sto
 import { AIM_PACE, cleanPrefs, DEFAULT_PREFS, PREFS_KEY, SettingsScreen, toggleFullscreen, type Prefs } from './ui/settings';
 import { CharacterPicker, loadSelection, mySlots, otherPinnedFor, otherSlots, pinnedFor, playersLabel, SELECTION_KEY, TablePicker } from './ui/picker';
 import { showBackup } from './ui/backup';
-import { appHint, setupApp, showInstall } from './app/install';
+import { appHint, isApp, setupApp, showInstall } from './app/install';
+import { localPoint, stageSize, tryLockLandscape, updateStage } from './app/stage';
 import { hasTrackedPlayers, showSummary } from './ui/summary';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -51,9 +53,14 @@ const baseCfg = makeConfig();
 let view = makeView(baseCfg, theme, window.innerWidth, window.innerHeight);
 let dpr = 1;
 let sizedAs = '';
+/** Turn the page for an upright phone? (Mobile mode on; set once the touch controls exist.) */
+let stageWanted: () => boolean = () => false;
 function resize(): void {
-  const w = Math.max(320, window.innerWidth);
-  const h = Math.max(240, window.innerHeight);
+  // Phones in mobile mode are always landscape: held upright, the page is drawn turned (app/stage.ts).
+  updateStage(stageWanted());
+  const size = stageSize();
+  const w = Math.max(320, size.w);
+  const h = Math.max(240, size.h);
   dpr = Math.min(2, window.devicePixelRatio || 1);
   sizedAs = `${window.innerWidth}x${window.innerHeight}@${window.devicePixelRatio}`;
   canvas.width = Math.round(w * dpr);
@@ -140,6 +147,7 @@ menu.tableLocked = (v) => !account.tableUnlocked(v);
 menu.careerAllowed = () => account.careerAllowed;
 // Installable as an app from the website (service worker, install offer).
 menu.appInfo = appHint;
+menu.appVisible = () => !isApp();
 setupApp(() => menu.onChange?.());
 menu.careerInfo = () => {
   const s = account.career;
@@ -212,7 +220,18 @@ menu.accountInfo = () => {
   if (account.role === 'signedout') return { label: 'Your profile', hint: 'sign in to save progress', alert: 0 };
   return { label: 'Your profile', hint: 'guest · no XP', alert: 0 };
 };
+/** The game's characters play at the side tables (render/sideGames.ts); refreshed when the collection changes. */
+let sideCastSig = '';
+function refreshSideCast(): void {
+  const list = account.everyone();
+  const sig = list.map((c) => c.id + c.updatedAt).join('|');
+  if (sig === sideCastSig) return;
+  sideCastSig = sig;
+  setSideCast(list.map((c) => ({ front: characterSprite(c.sprite), back: c.sprite.pixels ? null : composeSprite(c.sprite.parts, 'back') })));
+}
+refreshSideCast();
 account.onChange(() => {
+  refreshSideCast();
   adoptSelection();
   syncShowcase();
   onlineScreen.refreshMe();
@@ -717,8 +736,11 @@ function applyMobile(): void {
   setCameraZoom(on ? 1.45 : 1);
   if (!on) setSceneInset(0, 0);
   touchLayoutKey = '';
+  resize();
+  if (on) tryLockLandscape();
 }
 let touchLayoutKey = '';
+stageWanted = () => touch.enabled;
 window.addEventListener(
   'touchstart',
   () => {
@@ -996,7 +1018,6 @@ function drawBackdrop(dt: number): void {
   renderGame3D(ctx, theme, view, d.game, 'behindA', false);
 }
 
-let inMatchClass = false;
 function frame(dt: number): void {
   // Menu music on the menus (and the screens opened from them), not during a match.
   if (screen === 'menu' || screen === 'panel' || screen === 'help') playMusic();
@@ -1004,8 +1025,6 @@ function frame(dt: number): void {
   // Touch controls: during a match (not while paused), and just HIT and MENU on the end screens.
   const inMatch = screen === 'playing' || screen === 'gameEnd' || screen === 'matchEnd';
   // Menus work in either orientation; a match asks for the phone on its side (and waits, paused).
-  if (inMatch !== inMatchClass) document.documentElement.classList.toggle('in-match', (inMatchClass = inMatch));
-  if (touch.enabled && screen === 'playing' && !paused && !online && view.height > view.width) showPause();
   touch.show(inMatch && !(screen === 'playing' && paused), screen !== 'playing');
   // The side columns: the scene is drawn between them during a match in mobile mode.
   if (touch.enabled && inMatch) {
@@ -1061,6 +1080,9 @@ function frame(dt: number): void {
       // so it would come back on every reload): go back to Play and carry on.
       console.error(err);
       if (menu.open !== 'gPlay') menu.open = 'gPlay';
+      // Drawing stopped part way: clear any half-applied canvas state (clips, shadows, transforms).
+      (ctx as CanvasRenderingContext2D & { reset?: () => void }).reset?.();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
     return;
   }
@@ -1277,9 +1299,9 @@ function menuRowAt(mx: number, my: number, portrait: MenuKind): number {
 }
 /** Pointer position in menu coordinates. */
 function menuPoint(e: PointerEvent | MouseEvent) {
-  const rect = canvas.getBoundingClientRect();
-  const sx = ((e.clientX - rect.left) * view.width) / rect.width;
-  const sy = ((e.clientY - rect.top) * view.height) / rect.height;
+  const lp = localPoint(canvas, e.clientX, e.clientY);
+  const sx = (lp.x * view.width) / lp.w;
+  const sy = (lp.y * view.height) / lp.h;
   const L = menuLayout(view);
   return { mx: (sx - L.ox) / L.s, my: (sy - L.oy) / L.s, portrait: L.kind };
 }
@@ -1335,9 +1357,9 @@ canvas.addEventListener('pointercancel', () => {
 });
 
 canvas.addEventListener('click', (e) => {
-  const rect = canvas.getBoundingClientRect();
-  const sx = ((e.clientX - rect.left) * view.width) / rect.width;
-  const sy = ((e.clientY - rect.top) * view.height) / rect.height;
+  const lp = localPoint(canvas, e.clientX, e.clientY);
+  const sx = (lp.x * view.width) / lp.w;
+  const sy = (lp.y * view.height) / lp.h;
   if (screen === 'help') {
     screen = 'menu';
     return;

@@ -1,5 +1,6 @@
 // Character list and character creator/editor (HTML screens).
 
+import { localPoint } from '../app/stage';
 import { NAME_MAX, newCharacter, validateCharacter, type Character, type Sprite } from '../core/character';
 import { characterBackSprite, characterSprite, COLOR_PARTS, composeBase, composeSprite, normalizeParts, PART_GROUPS, PART_LABELS, PART_OPTIONS, randomParts, SPRITE_H, SPRITE_W, spriteFromRgba, type PartKey } from '../core/sprite';
 import { STAT_INFO, STAT_KEYS, STAT_MAX, STAT_MIN, type Stats } from '../core/stats';
@@ -647,9 +648,9 @@ class CharacterEditor {
     paint();
     let down = false;
     const at = (e: PointerEvent) => {
-      const r = grid.getBoundingClientRect();
-      const x = Math.floor(((e.clientX - r.left) / r.width) * px.w);
-      const y = Math.floor(((e.clientY - r.top) / r.height) * px.h);
+      const r = localPoint(grid, e.clientX, e.clientY);
+      const x = Math.floor((r.x / r.w) * px.w);
+      const y = Math.floor((r.y / r.h) * px.h);
       if (x < 0 || y < 0 || x >= px.w || y >= px.h) return;
       px.pixels[y * px.w + x] = this.brush === 'erase' ? '' : this.brush;
       sprite.pixels = px;

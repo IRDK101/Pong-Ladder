@@ -10,7 +10,7 @@ const INK = [13, 10, 8];
  * few levels (none, glass, see-through, solid), and transparent pixels touching
  * a solid-ish one get a dark ink outline.
  */
-export function crispLayer(x: CanvasRenderingContext2D, w = x.canvas.width, h = x.canvas.height, outline = 200): void {
+export function crispLayer(x: CanvasRenderingContext2D, w = x.canvas.width, h = x.canvas.height, outline = 200, ink: readonly number[] = INK): void {
   if (!w || !h) return;
   const img = x.getImageData(0, 0, w, h);
   const d = img.data;
@@ -29,9 +29,9 @@ export function crispLayer(x: CanvasRenderingContext2D, w = x.canvas.width, h = 
       if (a[i]) continue;
       const near = (x0 > 0 && a[i - 1] >= 155) || (x0 < w - 1 && a[i + 1] >= 155) || (y > 0 && a[i - w] >= 155) || (y < h - 1 && a[i + w] >= 155);
       if (!near || !outline) continue;
-      d[i * 4] = INK[0];
-      d[i * 4 + 1] = INK[1];
-      d[i * 4 + 2] = INK[2];
+      d[i * 4] = ink[0];
+      d[i * 4 + 1] = ink[1];
+      d[i * 4 + 2] = ink[2];
       d[i * 4 + 3] = outline;
     }
   }

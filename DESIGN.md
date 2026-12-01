@@ -1538,3 +1538,49 @@ rack stand apart. The aim marker is pixel art: an ink ring around the team
 color with a light inner line, four tick bars and a center dot (an X off the
 table), traced on the pixel grid; locked in, the inside fills with a flashing
 checkerboard.
+
+## Version 2.23 — Always landscape, lively cups, arcade pixel pass, busy basement
+
+**Always landscape on phones.** A website can't force a phone sideways
+(Android allows a real lock only in full screen or the installed app; iPhones
+never), so in mobile mode a phone held upright gets the whole page (game,
+screens, touch controls) drawn turned a quarter turn: the game is always
+landscape and the player just turns the phone. Where the browser allows a real
+landscape lock it is asked for too. Input is mapped back (app/stage.ts:
+stagePoint, stageDelta, localPoint) for the canvas, the aim pad and the pixel
+editor. The old "turn your phone sideways" screen and the pause on turning are
+gone.
+
+**Get the app card.** Out of More and onto the home screen: a smaller card
+under the Collection card that flashes between hot pink and teal with a glow,
+a pixel phone and a bobbing arrow. Hidden inside the installed app.
+
+**Play icon.** A Dartmouth paddle: a round blade with the handle cut off flush
+(wood showing along the cut), with a ball. The touch HIT button uses it too.
+
+**Cups.** Drawn 90% of their real width, so with their pixel outlines the
+cups in a rack touch at the rims instead of overlapping (gameplay unchanged).
+Cups move: a hit cup tips and rocks back and forth, hops and squashes as it
+settles; a cup at risk trembles with a flashing red outline. Effects are pixel
+art: a hit throws a white-then-yellow pixel star burst, a flash ring and drops
+sloshing out; a sink flashes white, sends two pixel shockwaves over the table, a
+fountain of drink and a star burst; a cup at risk gets a pulsing red pixel ring
+and a bouncing red "!" sign.
+
+**Arcade pixel pass.** The beacon over the cups matches the aim marker: a
+climbing dashed column of team-color pixels with ink sides and a small pixel
+reticle on top. Timing rings are traced on the pixel grid (ink and white
+target, ink and color closing ring) with four corner ticks, and the target
+fills with a dithered glow in the sweet spot. The ball is a pixel disc with an
+ink rim, shading and a shine; spin leaves a pixel streak in its color, a fast
+ball throws white sparks, a ball headed off the table a red trail. Player floor
+rings are pixel rings (gold, thicker and with a stepping second ring for the
+player who's up). Name and turn tags are pixel badges in the pixel font.
+
+**The other tables play.** Every side table in the basement (in the menu's
+live backdrop and behind a match, at all three table spots) has its own game:
+two or four of the game's characters (made-up people if none are loaded), a
+ball crossing with a bounce, hitters lunging, rallies of 2 to 7 shots each
+ending with a sink (that cup disappears), re-racking once a side has lost five.
+It's worked out from the clock alone (render/sideGames.ts), so it costs no
+state.
