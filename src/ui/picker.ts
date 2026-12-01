@@ -204,7 +204,7 @@ export class TablePicker {
     const preview = h(
       'div',
       { class: 'box table-preview' },
-      h('img', { class: 'table-shot', src: tableShot(current), alt: '' }),
+      h('img', { class: 'table-shot', src: tableShot(current, !!this.spot && this.spot.settings()[this.spot.setting()]?.name === 'Moon'), alt: '' }),
       cupImg ? h('div', { class: 'cup-stage' }, cupImg) : null,
       line('Table', DESIGNS[current].name),
       look ? line('Cups', CUP_STYLES.find((x) => x.id === look.style)?.name ?? '') : null,

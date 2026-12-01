@@ -116,12 +116,6 @@ const CSS = `
   #touch .t-hit img { width: 48%; max-width: 64px; height: auto; filter: drop-shadow(2px 2px 0 rgba(0,0,0,0.35)); }
   #touch .t-pause { font-size: 12px; color: #efe8ff; background: linear-gradient(#2e2744, #1f1a30); box-shadow: inset 0 0 0 2px #c9b8ff; border-bottom-width: 5px; }
   #touch.ends .t-pad { display: none; }
-  #rotate { position: fixed; inset: 0; z-index: 50; display: none; flex-direction: column; gap: 18px; align-items: center; justify-content: center; background: #0b0806; color: #fff4dc; font: 16px 'Silkscreen', monospace; letter-spacing: 0.04em; text-align: center; padding: 24px; }
-  #rotate small { font: 13px 'Pixelify Sans', monospace; color: #b9ab93; letter-spacing: 0; }
-  #rotate .phone { width: 46px; height: 80px; border: 4px solid #ffd166; position: relative; animation: rot 1.8s ease-in-out infinite; }
-  #rotate .phone::after { content: ''; position: absolute; left: 50%; bottom: 5px; width: 8px; height: 8px; margin-left: -4px; background: #ffd166; }
-  @keyframes rot { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(90deg); } }
-  /* No "turn your phone" screen: an upright phone gets the game drawn turned (app/stage.ts). */
 `;
 
 export class TouchControls {
@@ -155,10 +149,6 @@ export class TouchControls {
       st.textContent = CSS;
       document.head.append(st);
     }
-    const rot = document.createElement('div');
-    rot.id = 'rotate';
-    rot.innerHTML = '<div class="phone"></div><div>TURN YOUR PHONE SIDEWAYS</div><small>Matches are played with the phone on its side. The game waits for you.</small>';
-    document.body.append(rot);
 
     this.root = document.createElement('div');
     this.root.id = 'touch';

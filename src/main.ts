@@ -710,7 +710,12 @@ function showHelp(): void {
       'div',
       { class: 'panel' },
       h('div', { class: 'row spread' }, h('h1', {}, 'How to play'), h('button', { class: 'primary', onclick: () => toMenu() }, 'Back to menu')),
-      h('div', { class: 'help' }, ...HELP.flatMap(([k, t]) => [h('h2', {}, k), h('p', {}, t)])),
+      h(
+        'div',
+        { class: 'help' },
+        // On touch screens the touch controls come first and the keyboard keys last.
+        ...(touch.enabled ? [...HELP.filter(([k]) => k === 'Mobile'), ...HELP.filter(([k]) => k !== 'Mobile' && k !== 'Keys'), ...HELP.filter(([k]) => k === 'Keys')] : HELP).flatMap(([k, t]) => [h('h2', {}, k), h('p', {}, t)]),
+      ),
     ),
   );
 }

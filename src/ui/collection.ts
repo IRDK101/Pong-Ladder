@@ -2,7 +2,7 @@
 // level and loot boxes, and (for the owner) the review queue of characters
 // other players have submitted.
 
-import { makeConfig, type GameConfig, type TableDesign } from '../config';
+import { makeConfig, type GameConfig, type TableDesign, applyMoon } from '../config';
 import type { Character, Sprite } from '../core/character';
 import { characterSprite } from '../core/sprite';
 import type { Account } from '../data/shared';
@@ -25,12 +25,15 @@ function silhouette(s: Sprite): Sprite {
   return { w: s.w, h: s.h, pixels: s.pixels.map((p) => (p ? '#0b0907' : '')) };
 }
 
-const tableShots = new Map<TableDesign, string>();
+const tableShots = new Map<string, string>();
 /** A picture of a table design (played in the middle of the room), rendered once from the game's own camera. */
-export function tableShot(design: TableDesign): string {
-  const hit = tableShots.get(design);
+export function tableShot(design: TableDesign, moon = false): string {
+  const key = `${design}${moon ? '@moon' : ''}`;
+  const hit = tableShots.get(key);
   if (hit) return hit;
   const cfg = makeConfig({ venue: 'saints', design, formation: 'tree' });
+  // On the Moon setting the picture shows the table on the lunar surface.
+  if (moon) applyMoon(cfg, true);
   const c = document.createElement('canvas');
   c.width = 320;
   c.height = 180;
@@ -41,7 +44,7 @@ export function tableShot(design: TableDesign): string {
     /* a blank card is fine */
   }
   const url = c.toDataURL();
-  tableShots.set(design, url);
+  tableShots.set(key, url);
   return url;
 }
 

@@ -867,10 +867,10 @@ function drawCelebrations3D(b: CanvasRenderingContext2D, theme: Theme, game: Gam
  * and the text in the pixel font (letters it lacks fall back to the regular font).
  */
 function pill(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, fill: string, ink: string, edge = '#0d0a08', bounds?: [number, number]): void {
-  const S = 2;
+  const S = labelScale;
   const tw = pixelTypeWidth(text, S);
-  const w = Math.ceil(tw) + 16;
-  const h = 20;
+  const w = Math.ceil(tw) + 8 + 4 * S;
+  const h = 6 + 7 * S;
   if (bounds) x = Math.max(bounds[0] + 8 + w / 2, Math.min(bounds[1] - 8 - w / 2, x));
   const x0 = Math.round(x - w / 2);
   const y0 = Math.round(y - h / 2);
@@ -887,6 +887,8 @@ function pill(ctx: CanvasRenderingContext2D, text: string, x: number, y: number,
 }
 /** The regular font for letters the pixel font lacks (set from the theme each frame). */
 let theme0Font = 'bold 13px monospace';
+/** Badge letter size: smaller on short screens (a phone), where full-size tags would crowd the table. */
+let labelScale = 2;
 
 /** How long (game seconds) a hit callout stays up. */
 const FEEDBACK_LIFE = 1.1;
@@ -959,6 +961,7 @@ function drawHitCallout(ctx: CanvasRenderingContext2D, theme: Theme, fb: NonNull
 /** Crisp full-resolution names, turn tags and timing feedback over the scaled-up scene. */
 function drawLabels(ctx: CanvasRenderingContext2D, theme: Theme, game: Game, vp: Viewport): void {
   theme0Font = theme.fonts.label;
+  labelScale = vp.h < 520 ? 1 : 2;
   const k = vp.w / vp.buf.width;
   const st = game.engine.peek();
   const c = theme.colors;
@@ -991,7 +994,7 @@ function drawLabels(ctx: CanvasRenderingContext2D, theme: Theme, game: Game, vp:
       const spin = game.heldSpin[p.team];
       const style = game.currentStyle(p.team);
       const extra = [game.selectedStyle[p.team] ? style?.name : null, spin ? SPIN_LABELS[spin.type] : null].filter(Boolean).join(' · ');
-      if (extra) pill(ctx, extra, sx, sy + 22, 'rgba(20,14,10,0.85)', c.activeRing, undefined, bounds);
+      if (extra) pill(ctx, extra, sx, sy + 8 + 7 * labelScale, 'rgba(20,14,10,0.85)', c.activeRing, undefined, bounds);
     } else {
       ctx.globalAlpha = 0.85;
       pill(ctx, name, sx, sy, 'rgba(20,14,10,0.75)', who.nameColor ?? (who.master ? c.master : c.text), undefined, bounds);
