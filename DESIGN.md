@@ -1848,3 +1848,5 @@ The changes:
 - The menu's labels read a kept copy of the game settings instead of building
   a full one several times a frame.
 - The game canvas is opaque, so the browser doesn't blend it with the page.
+
+Left column follow-up: on landscape screens the title, Career mode, Get the app and Collection keep small fixed gaps (16 px wide, 10 px phone) and the stack is centered in the column, level with the groups on the right, instead of stretching to the top and bottom. On wide screens the "click the game" note gets its own line above the keys legend.

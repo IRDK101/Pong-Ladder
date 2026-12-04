@@ -250,9 +250,9 @@ const LEGEND_H = 26;
 
 /**
  * The left side: the title (with the career subtitle under it), then the Career mode bar, the Get the
- * app bar and the Collection card, all spaced evenly. On landscape screens the stack runs from the
- * top of the groups on the right to their bottom (wide screens end it with the keys legend), so both
- * columns line up; on tall screens it runs from the top of the screen down to the groups.
+ * app bar and the Collection card, all spaced evenly. On landscape screens the stack keeps small gaps
+ * and is centered in the column (wide screens end it with the keys legend), level with the groups on
+ * the right; on tall screens it runs from the top of the screen down to the groups.
  */
 function leftStack(kind: MenuKind, car: boolean, app = appCardShown, noteLine = noteLineShown): { title: Box; scale: number; ink: Box; toggle: Box; collection: Box; app: Box; note: Box; legend: Box } {
   const portrait = kind === 'portrait';
@@ -273,14 +273,22 @@ function leftStack(kind: MenuKind, car: boolean, app = appCardShown, noteLine = 
   const bottom = portrait ? 432 : COLUMNS[kind].bottom - (short && noteLine ? 18 : 0) - (kind === 'wide' ? LEGEND_H : 0);
   const heights = [titleH, toggleH, ...(app ? [appH] : []), collH];
   const used = heights.reduce((a, b) => a + b, 0);
-  // The same gap between every pair (and, on tall screens, above the title and before the groups).
-  // Landscape: the title's ink touches the top; the last card (or the legend) touches the bottom.
-  const gaps = portrait ? heights.length + 1 : kind === 'wide' ? heights.length : heights.length - 1;
-  const most = portrait ? 40 : short ? 32 : 46;
-  const gap = Math.max(6, Math.min(most, (bottom - top - used) / gaps));
-  // Any room the largest gap can't take splits evenly above and below the stack.
-  const spare = Math.max(0, bottom - top - used - gap * gaps);
-  let y = top + spare / 2 + (portrait ? gap : 0);
+  let gap: number;
+  let y: number;
+  // Wide screens: the "click the game" note gets its own line above the keys legend.
+  const noteRoom = kind === 'wide' && noteLine ? 20 : 0;
+  if (portrait) {
+    // Tall screens: the same gap between every pair, above the title and before the groups.
+    gap = Math.max(6, Math.min(40, (bottom - top - used) / (heights.length + 1)));
+    y = top + Math.max(0, bottom - top - used - gap * (heights.length + 1)) / 2 + gap;
+  } else {
+    // Landscape: small, even gaps, and the whole stack (with the keys legend on wide screens)
+    // centered in the column, so it sits level with the groups on the right.
+    gap = short ? 10 : 16;
+    const stack = used + gap * (heights.length - 1) + (kind === 'wide' ? gap + noteRoom + LEGEND_H : 0);
+    const end = kind === 'wide' ? bottom + LEGEND_H : bottom;
+    y = top + Math.max(0, (end - top - stack) / 2);
+  }
   const at = (h: number) => {
     const b = { x, y: Math.round(y), w, h };
     y += h + gap;
@@ -290,8 +298,8 @@ function leftStack(kind: MenuKind, car: boolean, app = appCardShown, noteLine = 
   const toggle = at(toggleH);
   const appBox = app ? at(appH) : { x, y: toggle.y, w, h: 0 };
   const collection = at(collH);
-  const legend = { x, y: Math.round(y), w, h: LEGEND_H };
-  const note = short ? { x, y: collection.y + collH + 4, w, h: 14 } : portrait ? { x: PX, y: 975, w: PW, h: 20 } : { x, y: Math.round(collection.y + collH + gap / 2 - 10), w, h: 20 };
+  const legend = { x, y: Math.round(y + noteRoom), w, h: LEGEND_H };
+  const note = short ? { x, y: collection.y + collH + 4, w, h: 14 } : portrait ? { x: PX, y: 975, w: PW, h: 20 } : { x, y: Math.round(collection.y + collH + (gap + noteRoom) / 2 - 10), w, h: 20 };
   return { title, scale, ink: { x, y: title.y, w: inkW, h: inkH }, toggle, collection, app: appBox, note, legend };
 }
 
@@ -1318,7 +1326,7 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
   const short = kind === 'short';
   // (The logo first: measuring its lettering settles where everything on the left goes.)
   const lg = bigLogo(theme);
-  noteLineShown = short && !!note;
+  noteLineShown = (short || kind === 'wide') && !!note;
   const RR = layoutFor(kind, menu.open) as Record<RowId, Box>;
   const c = theme.colors;
   const m = theme.menu;
