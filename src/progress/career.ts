@@ -31,6 +31,8 @@ export interface CareerSave {
   beatenIds: string[];
   /** The tutorial match was played or skipped (new careers start with it). */
   tutorialDone?: boolean;
+  /** The teammate picked for 2v2 career matches (a beaten character's id); none plays 1v1. */
+  mate?: string;
   played: number;
   won: number;
 }
@@ -102,7 +104,8 @@ export function cleanCareer(raw: unknown): CareerSave | null {
   let ids = Array.isArray(r.beatenIds) ? [...new Set(r.beatenIds.filter((x): x is string => typeof x === 'string'))].slice(0, 500) : [];
   // 2.20 saves only counted wins against the stand-in ladder: those become its first ids.
   if (!Array.isArray(r.beatenIds) && num(r.beaten) > 0) ids = Array.from({ length: Math.min(LADDER.length, num(r.beaten)) }, (_, i) => `career-opp-${i}`);
-  return { v: 1, startedAt: typeof r.startedAt === 'string' ? r.startedAt : new Date().toISOString(), char: r.char, xp: num(r.xp), spent, beaten: Math.max(ids.length, num(r.beaten)), beatenIds: ids, tutorialDone: r.tutorialDone === true || num(r.played) > 0, played: num(r.played), won: num(r.won) };
+  const mate = typeof r.mate === 'string' && ids.includes(r.mate) ? r.mate : undefined;
+  return { v: 1, startedAt: typeof r.startedAt === 'string' ? r.startedAt : new Date().toISOString(), char: r.char, xp: num(r.xp), spent, beaten: Math.max(ids.length, num(r.beaten)), beatenIds: ids, tutorialDone: r.tutorialDone === true || num(r.played) > 0, played: num(r.played), won: num(r.won), ...(mate ? { mate } : {}) };
 }
 
 // ------------------------------------------------------------------ unlocks
@@ -263,6 +266,26 @@ export function rungBeaten(save: CareerSave, r: Rung): boolean {
 /** Characters unlocked as teammates: the real characters beaten on the road. */
 export function unlockedTeammates(save: CareerSave, chars: readonly Character[]): Character[] {
   return chars.filter((c) => save.beatenIds.includes(c.id));
+}
+
+/** Pick a teammate for 2v2 career matches (null, or one not unlocked, goes back to 1v1). */
+export function withMate(save: CareerSave, id: string | null): CareerSave {
+  const { mate: _old, ...rest } = save;
+  return id && save.beatenIds.includes(id) ? { ...rest, mate: id } : rest;
+}
+
+/**
+ * Who plays a career match on `ladder[rung]`. With a teammate picked (and still on the road), it's
+ * 2v2: the teammate joins you, and the rung's character brings a partner from the next rung down
+ * (the one above at the bottom of the road), so the other side is about as strong. Otherwise 1v1.
+ */
+export function careerLineup(save: CareerSave, ladder: readonly Rung[], rung: number): { mate: Character | null; oppMate: Character | null } {
+  const mateRung = save.mate ? ladder.find((r) => r.id === save.mate && !r.standIn) : undefined;
+  if (!mateRung || !ladder[rung] || mateRung.id === ladder[rung].id) return { mate: null, oppMate: null };
+  // The nearest rung below (else above) that isn't the teammate or the opponent.
+  const order = [...Array.from({ length: rung }, (_, i) => rung - 1 - i), ...Array.from({ length: ladder.length - rung - 1 }, (_, i) => rung + 1 + i)];
+  const k = order.find((i) => ladder[i].id !== mateRung.id);
+  return k === undefined ? { mate: null, oppMate: null } : { mate: mateRung.char, oppMate: ladder[k].char };
 }
 
 // ------------------------------------------------------------------ results

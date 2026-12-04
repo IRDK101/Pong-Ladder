@@ -127,8 +127,15 @@ export function drawSideGame(b: CanvasRenderingContext2D, theme: Theme, cfg: Gam
   const farHigh = depthOf({ x: L + 0.45, y: W / 2, z: floorZ }) > depthOf({ x: -0.45, y: W / 2, z: floorZ });
   const q = (v: number, k = 24) => Math.round(v * k) / k;
   const p0 = poseAt(time + hashOf(key) * 0.37, hashOf(key));
-  // In small steps, so finished figures can be reused (crisp.ts drawFigure).
-  const pose = { ...p0, crouch: q(p0.crouch), lunge: q(p0.lunge), stretch: q(p0.stretch), hop: q(p0.hop), shift: q(p0.shift, 60) };
+  // Where they stand first (their size on screen sets how fine the pose steps need to be).
+  const shift = q(p0.shift, 60);
+  const feetAt = { x: farHigh ? L + 0.45 : -0.45, y: W / 2 + shift * (farHigh ? 1 : -1), z: floorZ };
+  const b0 = project(cam, place(feetAt));
+  const h0 = project(cam, { ...place(feetAt), z: place(feetAt).z + PERSON_HEIGHT });
+  // Pose steps of about a pixel at this size (finer ones look the same and only defeat the figure
+  // cache in crisp.ts drawFigure, which then redraws them every frame).
+  const k = b0 && h0 ? Math.max(4, Math.min(24, Math.round((b0.y - h0.y) * 0.09))) : 24;
+  const pose = { ...p0, crouch: q(p0.crouch, k), lunge: q(p0.lunge, k), stretch: q(p0.stretch, k), hop: q(p0.hop, k), shift };
   const feetLocal = { x: farHigh ? L + 0.45 : -0.45, y: W / 2 + pose.shift * (farHigh ? 1 : -1), z: floorZ };
   const wf = place(feetLocal);
   const base = project(cam, wf);
@@ -147,7 +154,7 @@ export function drawSideGame(b: CanvasRenderingContext2D, theme: Theme, cfg: Gam
   const sx = 1 + 0.06 * pose.crouch - 0.04 * pose.stretch + 0.05 * Math.max(0, pose.lunge);
   // Finished like the match players (crisp.ts): pixel grid, lit and shaded sides, ink outline.
   const reach = w0 * 0.9 + hgt * 0.4;
-  const swing = q(0.3 - 0.7 * pose.crouch + 1.3 * Math.max(0, pose.lunge) + pose.hop * 1.2, 40);
+  const swing = q(0.3 - 0.7 * pose.crouch + 1.3 * Math.max(0, pose.lunge) + pose.hop * 1.2, Math.max(6, Math.min(40, k * 1.5)));
   const fkey = `s${idOf(sprite)}:${Math.round(hgt)}:${dir}:${pose.crouch}:${pose.lunge}:${pose.stretch}:${pose.hop}:${swing}`;
   drawFigure(b, base.x, base.y, reach, reach, hgt * 1.45, hgt * 0.1, (x) => {
     x.translate(Math.round(dir * pose.lunge * hgt * 0.08), Math.round(pose.crouch * hgt * 0.02 - pose.hop * hgt * 0.12));

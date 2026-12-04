@@ -17,7 +17,7 @@ import { box, disc, line, poly, textBitmap, wallImage } from './prims';
 const SKY = '#03040a';
 const GROUND = '#7a797d';
 const GROUND_DARK = '#68676b';
-const GROUND_LIGHT = '#8e8d91';
+const GROUND_LIGHT = '#858488';
 const ROCK = { top: '#a2a1a5', side: '#6c6b70', front: '#56555a' };
 
 const cache = new Map<string, HTMLCanvasElement>();
@@ -177,7 +177,7 @@ function paintMoon(b: CanvasRenderingContext2D, theme: Theme, cfg: GameConfig, c
       const pt = (r: number, a: number) => g(C.x + Math.cos(a) * r, C.y + Math.sin(a) * r);
       // A little variation in tone from patch to patch.
       const tone = (Math.sin(i * 1.7 + k * 2.3) + Math.sin(i * 0.6 - k)) * 0.5;
-      const col = tone > 0.55 ? '#7d7c80' : tone < -0.55 ? '#777679' : GROUND;
+      const col = tone > 0.55 ? GROUND_LIGHT : tone < -0.55 ? '#727175' : GROUND;
       poly(b, cam, [pt(r0, a0), pt(r1, a0), pt(r1, a1), pt(r0, a1)], col);
     }
   }
@@ -219,12 +219,14 @@ function paintMoon(b: CanvasRenderingContext2D, theme: Theme, cfg: GameConfig, c
   }
 
   // --- Fine grit near the table: specks of light and dark.
+  // (Kept sparse and faint: dense specks read as noise once the pass dithers them.)
   for (let i = 0; i < 2200; i++) {
     const a = rnd() * Math.PI * 2;
     const d = Math.sqrt(rnd()) * 22;
     const p = project(cam, g(C.x + Math.cos(a) * d, C.y + Math.sin(a) * d));
-    if (!p || p.x < 0 || p.y < 0 || p.x >= W || p.y >= H) continue;
-    b.fillStyle = rnd() < 0.5 ? 'rgba(0,0,0,0.22)' : 'rgba(255,255,255,0.12)';
+    const dark = rnd() < 0.5;
+    if (i % 3 || !p || p.x < 0 || p.y < 0 || p.x >= W || p.y >= H) continue;
+    b.fillStyle = dark ? '#5d5c61' : '#8f8e93';
     b.fillRect(Math.floor(p.x), Math.floor(p.y), 1, 1);
   }
 

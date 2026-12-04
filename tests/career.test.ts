@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { newCharacter } from '../src/core/character';
 import { validateCharacter } from '../src/core/character';
-import { applyCareerResult, careerCharacter, careerLadder, careerLevel, careerStats, careerUnlocked, cleanCareer, LADDER, newCareer, nextRung, nextUnlock, opponentCharacter, pointsLeft, spendPoint, unlockedTeammates, withLook } from '../src/progress/career';
+import { applyCareerResult, careerCharacter, careerLadder, careerLevel, careerLineup, careerStats, careerUnlocked, cleanCareer, LADDER, newCareer, nextRung, nextUnlock, opponentCharacter, pointsLeft, spendPoint, unlockedTeammates, withLook, withMate } from '../src/progress/career';
 import { normalizeProgress } from '../src/progress/unlocks';
 
 const OPP = { id: 'c-opp', height: 0 };
@@ -101,5 +101,30 @@ describe('Road to Masters', () => {
     const renamed = withLook(s, { ...me(), name: 'Pro' });
     expect(careerCharacter(renamed)!.name).toBe('Pro');
     expect(careerStats(renamed).saves).toBe(2);
+  });
+  it('a teammate picked from the beaten characters makes career matches 2v2 against a fair pair', () => {
+    const mk = (id: string, total: number) => ({ ...newCharacter(id), id, master: false, stats: { accuracy: total, power: 1, spin: 1, serve: 1, saves: 1 } });
+    const chars = [mk('a', 1), mk('b', 2), mk('c', 3), mk('d', 4), mk('e', 5)];
+    const road = careerLadder(chars, newCharacter('base'));
+    let s = newCareer(me());
+    // Nobody beaten yet: only 1v1, and a teammate who isn't unlocked can't be picked.
+    expect(withMate(s, 'a').mate).toBeUndefined();
+    expect(careerLineup(s, road, 0)).toEqual({ mate: null, oppMate: null });
+    s = applyCareerResult(s, true, 3, road[0]).save;
+    s = applyCareerResult(s, true, 3, road[1]).save;
+    s = withMate(s, 'a');
+    expect(s.mate).toBe('a');
+    // Against c (rung 2): you and a, against c and b (the next rung down that isn't your teammate).
+    const l = careerLineup(s, road, nextRung(s, road));
+    expect(l.mate?.id).toBe('a');
+    expect(l.oppMate?.id).toBe('b');
+    // With b as the teammate, c's partner is the rung below b.
+    expect(careerLineup(withMate(s, 'b'), road, 2).oppMate?.id).toBe('a');
+    // Saved and read back, the pick stays; one not beaten is dropped; Solo clears it.
+    expect(cleanCareer(JSON.parse(JSON.stringify(s)))!.mate).toBe('a');
+    expect(cleanCareer({ ...s, mate: 'e' })!.mate).toBeUndefined();
+    expect(withMate(s, null).mate).toBeUndefined();
+    // The stand-in road has no real teammates.
+    expect(careerLineup({ ...s, beatenIds: ['career-opp-0'], mate: 'career-opp-0' }, careerLadder([], newCharacter('base')), 1).mate).toBeNull();
   });
 });

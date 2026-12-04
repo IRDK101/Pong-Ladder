@@ -5,7 +5,7 @@ import { characterSprite } from '../core/sprite';
 import { STAT_INFO, STAT_KEYS, STAT_MAX } from '../core/stats';
 import type { Account } from '../data/shared';
 import { DIFFICULTY_LABELS } from '../game/ai';
-import { CAREER_UNLOCKS, careerCharacter, careerLevel, careerStats, nextRung, nextUnlock, pointsLeft, rungBeaten, spendPoint, type CareerSave, type Rung } from '../progress/career';
+import { CAREER_UNLOCKS, careerCharacter, careerLevel, careerLineup, careerStats, nextRung, nextUnlock, pointsLeft, rungBeaten, spendPoint, withMate, type CareerSave, type Rung } from '../progress/career';
 import { SPEED_STEPS } from './menu';
 import { STAT_COLORS, statBars } from './characters';
 import { h, spriteImage, type Overlay } from './dom';
@@ -52,6 +52,8 @@ export class CareerScreens {
       })
       .reverse();
     const nextName = next >= 0 ? road[next].char.name : '';
+    const lineup = next >= 0 ? careerLineup(s, road, next) : { mate: null, oppMate: null };
+    const vs = lineup.mate && lineup.oppMate ? `2v2: you and ${lineup.mate.name} against ${nextName} and ${lineup.oppMate.name}. Pick your teammate (or play solo) in My player.` : '';
     const beatenCount = road.filter((r) => rungBeaten(s, r)).length;
     this.overlay.show(
       h(
@@ -67,6 +69,7 @@ export class CareerScreens {
               ? 'You beat everyone on the road, Masters and all. Play the top again any time.'
               : `Every character in the game, weakest at the bottom, the Masters at the top. Beat one to unlock them as a teammate; the CPU gets sharper and the ball faster as you climb. ${beatenCount} of ${road.length} beaten.`,
         ),
+        vs ? h('p', {}, vs) : null,
         road.some((r) => r.standIn) ? h('p', { class: 'dim', style: 'font-size:12px' }, 'The character collection hasn’t loaded, so these are stand-in opponents for now.') : null,
         h('div', { class: 'col', style: 'gap:8px' }, ...cards),
       ),
@@ -113,9 +116,31 @@ export class CareerScreens {
     );
     const nu = nextUnlock(s);
     const mates = this.road().filter((r) => !r.standIn && rungBeaten(s, r));
+    // Pick one to play 2v2 career matches with them (pick them again, or Solo, for 1v1).
+    const pick = (id: string | null) => {
+      this.account.setCareer(withMate(s, id));
+      this.showPlayer(true);
+    };
     const teammates = mates.length
-      ? h('div', { class: 'career-mates' }, ...mates.map((r) => h('div', { class: 'box mate' }, spriteImage(characterSprite(r.char.sprite, r.char.cosmetics?.spriteItem ?? null), 2), h('span', {}, `${r.char.master ? '★ ' : ''}${r.char.name}`))))
-      : h('p', { class: 'dim' }, 'Beat characters on the ladder to unlock them. They’ll be able to join your team in 2v2 career matches (coming later).');
+      ? h(
+          'div',
+          { class: 'col', style: 'gap:8px' },
+          h('p', { class: 'dim', style: 'margin:0' }, s.mate ? 'Career matches are 2v2 with your teammate (a CPU), against the next opponent and a partner of theirs. Pick Solo for 1v1.' : 'Career matches are 1v1. Pick a teammate to play them 2v2: they join you as a CPU, and the opponent brings a partner.'),
+          h(
+            'div',
+            { class: 'career-mates' },
+            h('button', { class: `box mate${s.mate ? '' : ' picked'}`, 'aria-pressed': String(!s.mate), onclick: () => pick(null) }, h('b', {}, 'SOLO'), h('span', {}, '1v1')),
+            ...mates.map((r) =>
+              h(
+                'button',
+                { class: `box mate${s.mate === r.id ? ' picked' : ''}`, 'aria-pressed': String(s.mate === r.id), onclick: () => pick(s.mate === r.id ? null : r.id) },
+                spriteImage(characterSprite(r.char.sprite, r.char.cosmetics?.spriteItem ?? null), 2),
+                h('span', {}, `${r.char.master ? '★ ' : ''}${r.char.name}`),
+              ),
+            ),
+          ),
+        )
+      : h('p', { class: 'dim' }, 'Beat characters on the ladder to unlock them, then pick one here to play 2v2 career matches together.');
     this.overlay.show(
       h(
         'div',

@@ -1,7 +1,9 @@
 // Settings (saved in this browser): sound volume, how fast the aim marker
-// moves, and full screen. Small things each player sets once for themselves.
+// moves, full screen, motion, the timing ring's color-blind cue and vibration.
+// Small things each player sets once for themselves.
 
 import { MUSIC_LEVELS, setMusicLevel, setVolume, sfx, VOLUMES } from '../audio';
+import { canVibrate } from '../access';
 import { h, type Overlay } from './dom';
 
 export type AimPace = 'slow' | 'normal' | 'fast';
@@ -17,10 +19,16 @@ export interface Prefs {
   mobile: 'auto' | 'on' | 'off';
   /** Mobile controls mirrored: the aim pad on the right, HIT on the left. */
   leftHanded: boolean;
+  /** Less motion: Auto follows the system setting. */
+  motion: 'auto' | 'full' | 'reduced';
+  /** The timing ring's color-blind cue (shape as well as color). */
+  colorAssist: boolean;
+  /** Buzz on hits and sinks (phones that can). */
+  vibrate: boolean;
 }
 
 export const PREFS_KEY = 'dartmouth-pong/prefs/v1';
-export const DEFAULT_PREFS: Prefs = { volume: 2, music: 1, aim: 'normal', mobile: 'auto', leftHanded: false };
+export const DEFAULT_PREFS: Prefs = { volume: 2, music: 1, aim: 'normal', mobile: 'auto', leftHanded: false, motion: 'auto', colorAssist: false, vibrate: true };
 
 export function cleanPrefs(v: unknown): Prefs {
   const o = (v ?? {}) as Partial<Prefs>;
@@ -30,6 +38,9 @@ export function cleanPrefs(v: unknown): Prefs {
     aim: o.aim === 'slow' || o.aim === 'fast' ? o.aim : 'normal',
     mobile: o.mobile === 'on' || o.mobile === 'off' ? o.mobile : 'auto',
     leftHanded: o.leftHanded === true,
+    motion: o.motion === 'full' || o.motion === 'reduced' ? o.motion : 'auto',
+    colorAssist: o.colorAssist === true,
+    vibrate: o.vibrate !== false,
   };
 }
 
@@ -108,6 +119,12 @@ export class SettingsScreen {
         full,
         choice('Mobile mode', 'Touch controls, and only modes one person can play. Auto: on for phones and tablets', [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']] as [Prefs['mobile'], string][], p.mobile, (v) => (p.mobile = v)),
         choice('Touch controls', 'Which thumb aims (the other one hits)', [[false, 'Aim left'], [true, 'Aim right']] as [boolean, string][], p.leftHanded, (v) => (p.leftHanded = v)),
+        choice('Motion', 'Reduced: no bobbing, hopping or shaking extras. Auto follows your device', [['auto', 'Auto'], ['full', 'Full'], ['reduced', 'Reduced']] as [Prefs['motion'], string][], p.motion, (v) => (p.motion = v)),
+        choice('Timing ring', 'Color-blind cue: early, perfect and late also differ by shape (blue, white, orange)', [[false, 'Colors'], [true, 'Shapes too']] as [boolean, string][], p.colorAssist, (v) => (p.colorAssist = v)),
+        ...(canVibrate() ? [choice('Vibration', 'A buzz on your hits and sinks', [[true, 'On'], [false, 'Off']] as [boolean, string][], p.vibrate, (v) => {
+          p.vibrate = v;
+          if (v) navigator.vibrate?.(30);
+        })] : []),
         ...(() => {
           const open = this.backup();
           return open

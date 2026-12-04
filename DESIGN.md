@@ -1728,3 +1728,84 @@ pixels.
     instead of under the team panels.
   - Online play on the web build explains a failed connection without
     mentioning claude.ai.
+
+## Version 2.27 — Daily challenge, instant replay, 2v2 careers
+
+**Daily challenge** (progress/daily.ts). Play → Daily challenge. One setup a
+day, the same for everyone, turning over at midnight Eastern time: the CPU's
+skill (mostly Hard, sometimes Master or Medium), the rack, the ball speed, the
+table design and now and then the Moon. A seeded draw picks it from the date,
+and the opponent comes from the character collection, sorted by id first so
+every device picks the same one. It is a 1v1, one game. A win scores 1,000, plus
+100 for each of your cups still standing and up to 300 for a quick game (a
+point a second under five minutes). A loss scores up to 500 for the share of
+their cups you sank. Your best today is kept in this browser and, with an
+approved profile, on your profile card. The Leaderboard has a Daily tab
+(score, a tick for a win, and tries, with fewer tries breaking a tie), and the
+menu row shows today's setup or your best.
+
+**Instant replay** (game/replay.ts). The last six seconds of a local match are
+kept frame by frame (the same compact state an online match sends). When a game
+ends, the winning shot is cut from just before the hit to just after the last
+cup went. It plays at 55% speed on a stand-in copy of the game, so the real
+game is never touched, then the result card comes up with the replay looping
+behind it. Any press after the first quarter second skips it.
+
+**2v2 career matches.** In My player, the characters you've beaten on the road
+can be picked as a teammate (or Solo for 1v1). With a teammate, career matches
+are 2v2: you and them (a CPU as sharp as the rung's) against the opponent and
+a partner from the next rung down, so the other side is about as strong. The
+ladder screen says who's playing.
+
+**Accessibility** (access.ts, Settings).
+- *Motion* (Auto follows the system's reduce-motion setting; Full; Reduced).
+  Reduced stops screen shake, callout shake, the logo shine and the players'
+  idle and celebration movement (they hold a pose instead).
+- *Timing ring* gives a colour-blind-friendly cue that doesn't rely on red and
+  green: blue while early, white with four ticks in the sweet spot, and orange
+  and dashed when late.
+- *Vibration*, on phones that support it: a tap on your own hits (a stronger
+  one for a Perfect), a buzz for each sink (longest when it's your cup), and a
+  pattern when the game is won or lost.
+
+**Graphics.**
+- Menu and panel body text is Jersey 10. The logo stays as it was.
+- The home screen's group icons are sized to their bar, so a collapsed bar no
+  longer has an icon spilling over its border. Right-side hints on menu rows
+  only use the room the label leaves.
+- The characters' outline and shading are lighter (the dark band read as a drop
+  shadow).
+- Labels at the top of the screen no longer pile up. The HUD records its own
+  boxes (team panels, flame bar, referee's note); name tags and hit callouts
+  step below them, or beside the note. In 1v1 the hit callout and name tag
+  follow the one player shown.
+- The near players fade further while the far side is aiming or the ball is
+  coming at them, so the table stays readable.
+- Body language: players breathe while waiting, hop after their team sinks a
+  cup, bounce when they win and slump when they lose.
+- The Moon's ground is calmer: fewer, softer patches and grit.
+- Split screen has a framed divider (wood with gold trim).
+- On phones, the side columns are slimmer, giving the table more width.
+
+**Smoother frames.** Measured as JavaScript work per frame (median / 99th
+percentile) on the same machine. Menu went from 12.3 / 25.1 ms to
+8.2 / 16.0 ms. A 2v2 match went from 12.7 / 24.6 ms to 8.5 / 16.3 ms. Split
+screen went from 13.7 / 31.6 ms to 11.1 / 20.5 ms. A phone went from
+7.8 / 16.5 ms to 4.5 / 8.1 ms. The changes:
+- *Cups are cached.* Each cup's finished image (drawn, hardened, outlined) is
+  kept by where it lands on screen, its state and the cup look. A still camera
+  redraws none of them, where before every cup was redrawn and read back every
+  frame.
+- *Figures.* The cache of finished poses holds 128 (was 32), drops the least
+  recently used first, and is budgeted by pixel area. Side-table players' poses
+  step about a pixel at a time (finer steps looked the same but redrew every
+  frame). The finishing pass works only inside the figure's bounding box, skips
+  a full-image copy and writes back only what changed. It is tested to give
+  identical pixels.
+- The daily row's hint and its date formatter are no longer rebuilt every menu
+  frame.
+
+**Fix.** Profiles read back from the shared collection dropped their Ranked
+numbers, so a rating reset after every match and other players never showed on
+the Rating board. Profiles now keep their rating, ranked wins and losses, and
+daily best (data/shared.ts profileFromDoc, tested).

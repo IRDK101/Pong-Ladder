@@ -4,7 +4,7 @@ import type { Theme } from '../theme';
 import { canPixelType, drawPixelType, flatInk, INK, pixelTypeWidth, pxText } from './pixelFont';
 import { pixelFrame } from './frame';
 import { drawTensionBar } from './tension';
-import { alphaOverPlayers } from './overlap';
+import { addHudBox, alphaOverPlayers, resetHudBoxes } from './overlap';
 import { controlRects } from '../input/touch';
 import { allCpu, controllerOf, teamSpots } from '../config';
 import type { Cup, TeamId } from '../core/types';
@@ -33,7 +33,8 @@ export function setTouchHud(on: boolean): void {
  * of the team panel at the top of each column.
  */
 export function mobileLayout(v: { width: number; height: number }): { side: number; top: number } {
-  const side = Math.round(Math.max(128, Math.min(230, v.width * 0.2, v.height * 0.62)));
+  // Slim columns (about 18% of the width each), so the game gets most of the screen.
+  const side = Math.round(Math.max(124, Math.min(210, v.width * 0.178, v.height * 0.56)));
   const top = Math.round(Math.max(118, Math.min(180, v.height * 0.46)));
   return { side, top };
 }
@@ -42,6 +43,7 @@ export function mobileLayout(v: { width: number; height: number }): { side: numb
 let noteScale = 1;
 
 export function renderHud(ctx: CanvasRenderingContext2D, theme: Theme, view: View, game: Game): void {
+  resetHudBoxes();
   if (touchHud) return drawMobileHud(ctx, theme, view, game);
   // Short screens (a phone on its side) get a smaller HUD so the table stays in view.
   const k = Math.max(0.58, Math.min(1, view.height / 660));
@@ -232,6 +234,7 @@ function drawHud(ctx: CanvasRenderingContext2D, theme: Theme, v: View, game: Gam
     const x = left ? M : W - M - teamW;
     const cpuTeam = (team === 'B' && game.cfg.players.mode === 'coop') || (game.cfg.players.mode === 'custom' && allCpu(game.cfg, team));
     drawTeamPanel(ctx, theme, game, team, st.cups[team], x, M, teamW, TEAM_H, cpuTeam, pen?.team === team ? pen.id : null);
+    addHudBox(ctx, x, M, teamW, TEAM_H);
   }
 
   // --- Rally tension at the top: the flame bar and the rally's hit count (no words), with small
@@ -247,6 +250,7 @@ function drawHud(ctx: CanvasRenderingContext2D, theme: Theme, v: View, game: Gam
     ctx.globalAlpha *= alphaOverPlayers(ctx, W / 2 - bw / 2, by, bw, 50);
     stripBottom = drawTensionBar(ctx, game, W / 2, by, bw);
     ctx.restore();
+    addHudBox(ctx, W / 2 - bw / 2, by, bw, stripBottom - by);
     if (strip) {
       const chips: string[] = [];
       if (st.missCount) chips.push(`MISS ${st.missCount}/${game.cfg.serveTableMissLimit}`);
@@ -284,6 +288,8 @@ function drawHud(ctx: CanvasRenderingContext2D, theme: Theme, v: View, game: Gam
     ctx.save();
     if (!penaltyHint) ctx.globalAlpha *= Math.min(1, (life - age) / 0.5, age / 0.12);
     ctx.globalAlpha *= alphaOverPlayers(ctx, W / 2 - nw / 2, ny, nw, nh);
+    // Only while it is mostly visible do the tags below step out of its way.
+    if (penaltyHint || (age > 0.05 && age < life - 0.25)) addHudBox(ctx, W / 2 - nw / 2, ny, nw, nh, true);
     pixelFrame(ctx, W / 2 - nw / 2, ny, nw, nh, { edge: penaltyHint ? c.penaltyCursor : 'rgba(92, 77, 40, 0.8)', fill: 'rgba(10, 9, 8, 0.78)', ink: c.ink });
     const col = penaltyHint ? c.penaltyCursor : c.text;
     pxText(ctx, note, W / 2, ny + nh / 2, ns, flatInk(col), 'center', nw - 16, theme.fonts.label, col);

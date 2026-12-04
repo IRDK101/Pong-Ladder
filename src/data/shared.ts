@@ -10,6 +10,7 @@
 //                          their own; only the owner reads them all (and sets the status).
 //   data/users/<uid>/progress   PlayerProgress: private per player.
 
+import { cleanDailyBest, type DailyBest } from '../progress/daily';
 import { eloAfter, isRanked, rankedOf, type RankedRecord } from '../progress/ranked';
 import type { CareerSave } from '../progress/career';
 import type { GameConfig } from '../config';
@@ -87,6 +88,28 @@ export interface PublicProfile {
   elo?: number;
   rankedW?: number;
   rankedL?: number;
+  /** The daily challenge: their best today (progress/daily.ts). */
+  daily?: DailyBest;
+}
+
+/** A profile card as the leaderboard keeps it, read from its saved document (null when it has no name). */
+export function profileFromDoc(b: Record<string, unknown> | undefined): PublicProfile | null {
+  if (!b || typeof b.name !== 'string') return null;
+  const daily = cleanDailyBest(b.daily);
+  return {
+    name: cleanProfileName(b.name) || 'Player',
+    xp: typeof b.xp === 'number' ? Math.max(0, b.xp) : 0,
+    level: typeof b.level === 'number' ? b.level : 1,
+    requestedAt: typeof b.requestedAt === 'string' ? b.requestedAt : '',
+    updatedAt: typeof b.updatedAt === 'string' ? b.updatedAt : '',
+    moderator: b.moderator === true,
+    style: cleanNameStyle(b.style),
+    char: b.char && typeof b.char === 'object' && unpackChar(b.char as PackedChar) ? (b.char as PackedChar) : null,
+    ...(typeof b.renamedFrom === 'string' && b.renamedFrom ? { renamedFrom: cleanProfileName(b.renamedFrom) } : {}),
+    // Ranked numbers and the daily challenge ride on the card too (kept when it's read back).
+    ...(isRanked(b) ? (({ elo, wins, losses }) => ({ elo, rankedW: wins, rankedL: losses }))(rankedOf(b)) : {}),
+    ...(daily ? { daily } : {}),
+  };
 }
 
 /** The moderator's decision on a profile (approvals/<uid>). */
@@ -351,18 +374,8 @@ export class Account {
         this.profiles.clear();
         for (const d of snap.docs) {
           const b = d.data();
-          if (!b || typeof b.name !== 'string') continue;
-          this.profiles.set(d.id, {
-            name: cleanProfileName(b.name) || 'Player',
-            xp: typeof b.xp === 'number' ? Math.max(0, b.xp) : 0,
-            level: typeof b.level === 'number' ? b.level : 1,
-            requestedAt: typeof b.requestedAt === 'string' ? b.requestedAt : '',
-            updatedAt: typeof b.updatedAt === 'string' ? b.updatedAt : '',
-            moderator: b.moderator === true,
-            style: cleanNameStyle(b.style),
-            char: b.char && typeof b.char === 'object' && unpackChar(b.char as PackedChar) ? (b.char as PackedChar) : null,
-            ...(typeof b.renamedFrom === 'string' && b.renamedFrom ? { renamedFrom: cleanProfileName(b.renamedFrom) } : {}),
-          });
+          const card = profileFromDoc(b);
+          if (card) this.profiles.set(d.id, card);
         }
         if (this.uid && this.profiles.has(this.uid) && this.profileState === 'none') this.profileState = 'sent';
         void this.nameIds([...this.profiles.keys()]);
@@ -598,6 +611,31 @@ export class Account {
     this.writeProfile(this.uid, next);
     this.changed();
     return { elo, delta: elo - r.elo };
+  }
+
+  /**
+   * A daily challenge game ended: put the player's best today on their card (only when it's a new
+   * best, a new day or another try). Null when they can't post (no approved profile).
+   */
+  recordDaily(best: DailyBest): DailyBest | null {
+    if (!this.canProgress || !this.uid || !this.db) return null;
+    const card = this.myProfile;
+    if (!card) return null;
+    const was = card.daily;
+    if (was && was.day === best.day && was.score >= best.score && was.tries >= best.tries) return was;
+    const next: PublicProfile = { ...card, daily: { ...best }, updatedAt: new Date().toISOString() };
+    this.profiles.set(this.uid, next);
+    this.writeProfile(this.uid, next);
+    this.changed();
+    return best;
+  }
+
+  /** The daily board: approved players who played `day`'s challenge, best score first. */
+  dailyBoard(day: string): { uid: string; card: PublicProfile; best: DailyBest }[] {
+    return this.leaderboard()
+      .filter(({ card }) => card.daily?.day === day)
+      .map(({ uid, card }) => ({ uid, card, best: card.daily! }))
+      .sort((a, b) => b.best.score - a.best.score || a.best.tries - b.best.tries || a.card.name.localeCompare(b.card.name));
   }
 
   /** The rating board: players with Ranked matches, best rating first. */

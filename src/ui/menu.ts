@@ -1,5 +1,6 @@
 // Pre-game menu model (pure) and its canvas drawing.
 
+import { reducedMotion } from '../access';
 import { applyMoon, customSide, DEFAULT_CONTROL, PARTNER_CONTROL, makeConfig, type GameConfig, type Controller, type SpotKey } from '../config';
 import type { Theme } from '../theme';
 import type { View } from '../render/renderer';
@@ -128,7 +129,7 @@ export type OptionId = 'players' | 'cpu' | 'view' | 'table' | 'setting' | 'spot'
 /** Home-screen rows. Spot, Cups, Match, View and Ski collision are set on the Table and House rules screens. */
 /** The four home-screen groups (each a drop-down heading). */
 export type GroupId = 'gCareer' | 'gMatch' | 'gPlay' | 'gMore';
-export type RowId = GroupId | 'careerToggle' | 'cNext' | 'cLadder' | 'cPlayer' | 'players' | 'cpu' | 'table' | 'speed' | 'rules' | 'mobile' | 'playingAs' | 'collection' | 'quick' | 'draft' | 'online' | 'characters' | 'account' | 'leaderboard' | 'help' | 'settings' | 'install';
+export type RowId = GroupId | 'careerToggle' | 'cNext' | 'cLadder' | 'cPlayer' | 'players' | 'cpu' | 'table' | 'speed' | 'rules' | 'mobile' | 'playingAs' | 'collection' | 'quick' | 'daily' | 'draft' | 'online' | 'characters' | 'account' | 'leaderboard' | 'help' | 'settings' | 'install';
 /** Rows that open a drop-down list of their values. */
 export type DropId = 'players' | 'cpu';
 
@@ -162,7 +163,7 @@ const SETTING_ROW = CHOICES.findIndex((c) => c.id === 'setting');
 const SPOT_ROW = CHOICES.findIndex((c) => c.id === 'spot');
 const choiceIndex = (id: RowId | OptionId) => CHOICES.findIndex((c) => c.id === id);
 
-export type MenuAction = 'draft' | 'quick' | 'online' | 'leaderboard' | 'pickTable' | 'pickCharacters' | 'rules' | 'toggleMobile' | 'careerToggle' | 'careerNext' | 'careerLadder' | 'careerPlayer' | 'collection' | 'characters' | 'account' | 'help' | 'settings' | 'install' | 'backup' | null;
+export type MenuAction = 'draft' | 'quick' | 'daily' | 'online' | 'leaderboard' | 'pickTable' | 'pickCharacters' | 'rules' | 'toggleMobile' | 'careerToggle' | 'careerNext' | 'careerLadder' | 'careerPlayer' | 'collection' | 'characters' | 'account' | 'help' | 'settings' | 'install' | 'backup' | null;
 
 export interface MenuRow {
   id: RowId;
@@ -202,7 +203,7 @@ type Group = { id: GroupId; title: string; ids: RowId[] };
 /** Free play and online: the match settings, the ways to play, and the rest. */
 const FREE_GROUPS: Group[] = [
   { id: 'gMatch', title: 'MATCH', ids: ['players', 'cpu', 'playingAs', 'table', 'speed', 'rules'] },
-  { id: 'gPlay', title: 'PLAY', ids: ['quick', 'draft', 'online'] },
+  { id: 'gPlay', title: 'PLAY', ids: ['quick', 'daily', 'draft', 'online'] },
   { id: 'gMore', title: 'MORE', ids: ['characters', 'account', 'leaderboard', 'help', 'settings', 'mobile'] },
 ];
 /** Road to Masters: the career, the table it's played on, and the rest. */
@@ -218,7 +219,7 @@ const GROUP_IDS: GroupId[] = ['gCareer', 'gMatch', 'gPlay', 'gMore'];
 const isGroup = (id: RowId): id is GroupId => (GROUP_IDS as RowId[]).includes(id);
 
 /** Row heights (design pixels). */
-const ROW_H: Partial<Record<RowId, number>> = { cNext: 48, cLadder: 36, cPlayer: 36, players: 30, cpu: 30, playingAs: 46, table: 46, speed: 46, rules: 42, quick: 44, draft: 44, online: 44, characters: 28, account: 28, leaderboard: 28, help: 28, settings: 28, install: 28, mobile: 30 };
+const ROW_H: Partial<Record<RowId, number>> = { cNext: 48, cLadder: 36, cPlayer: 36, players: 30, cpu: 30, playingAs: 46, table: 46, speed: 46, rules: 42, quick: 44, daily: 44, draft: 44, online: 44, characters: 28, account: 28, leaderboard: 28, help: 28, settings: 28, install: 28, mobile: 30 };
 
 /** The open group, shared by the layout (one menu per page). */
 let openGroup: GroupId | null = 'gPlay';
@@ -235,7 +236,7 @@ const LOGO_H = 50;
  */
 function leftStack(kind: MenuKind, car: boolean, app = appCardShown): { title: Box; scale: number; toggle: Box; collection: Box; app: Box; note: Box } {
   if (kind === 'portrait') {
-    return { title: { x: PX, y: car ? 14 : 24, w: PW, h: 200 }, scale: 4, toggle: { x: PX + 16, y: 262, w: PW - 32, h: 44 }, collection: { x: PX + 16, y: 326, w: PW - 32, h: 38 }, app: { x: PX + 16, y: 374, w: PW - 32, h: 34 }, note: { x: PX, y: 975, w: PW, h: 20 } };
+    return { title: { x: PX, y: car ? 14 : 24, w: PW, h: 200 }, scale: 4, toggle: { x: PX + 16, y: 262, w: PW - 32, h: 44 }, collection: { x: PX + 16, y: 326, w: PW - 32, h: 38 }, app: { x: PX + PW - 92 - 10, y: (car ? 14 : 24) + 14, w: 92, h: 92 }, note: { x: PX, y: 975, w: PW, h: 20 } };
   }
   const short = kind === 'short';
   const col = short ? { top: 6, bottom: 432 } : { top: 10, bottom: 652 };
@@ -557,6 +558,8 @@ export class Menu {
   leaderboardHint: () => string = () => '';
   /** The Online match row: who's in the lobby, and challenges waiting. */
   onlineInfo: () => { hint: string; challenges: number } = () => ({ hint: '', challenges: 0 });
+  /** The daily challenge row's note (today's challenge, or your best today). */
+  dailyInfo: () => string = () => '';
   /** Every new menu starts with Play open (a saved choice is put back by restore()). */
   readonly startOpen = ((openGroup = 'gPlay'), (GROUPS = FREE_GROUPS));
   /** Starts on Quick match, so the hit key plays straight away. */
@@ -635,6 +638,7 @@ export class Menu {
       { id: 'rules', label: 'More rules', value: this.rulesLine(), action: 'rules', picker: true },
       { id: 'collection', label: 'Collection', action: 'collection' },
       { id: 'quick', label: 'Quick match', action: 'quick' },
+      { id: 'daily', label: 'Daily challenge', action: 'daily' },
       { id: 'draft', label: 'Draft match', action: 'draft' },
       { id: 'online', label: 'Online match', action: 'online' },
       { id: 'characters', label: 'Characters', action: 'characters' },
@@ -706,7 +710,7 @@ export class Menu {
       const mode = this.optionValue('players');
       return `${this.modeNow() === 'versus' ? mode : `${mode} · ${this.optionValue('cpu')}`} · ${this.optionValue('speed')} speed`;
     }
-    if (id === 'gPlay') return 'Quick · Draft · Online';
+    if (id === 'gPlay') return 'Quick · Daily · Draft · Online';
     return 'Characters · Profile · Settings';
   }
 
@@ -1273,7 +1277,7 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
   ctx.restore();
   // Every few seconds a band of light sweeps across the title.
   const sweep = (nowT % 5200) / 900;
-  if (sweep < 1 && le >= 1) ctx.drawImage(logoShine(lg, sweep), lx, ly, lg.width * ls, lg.height * ls);
+  if (sweep < 1 && le >= 1 && !reducedMotion()) ctx.drawImage(logoShine(lg, sweep), lx, ly, lg.width * ls, lg.height * ls);
   // Career mode: "ROAD TO MASTERS" under the title, in bright gold.
   const sw = lg.width * ls;
   const titleBottom = ly + lg.height * ls;
@@ -1419,7 +1423,7 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
   // Every row's own box first; then the gold highlight glides over to the selected row.
   for (const row of rows) {
     if (row.id === 'collection' || row.id === 'careerToggle' || row.id === 'install' || row.header || row === curRow) continue;
-    const play = row.id === 'quick' || row.id === 'draft' || row.id === 'online';
+    const play = row.id === 'quick' || row.id === 'daily' || row.id === 'draft' || row.id === 'online';
     ctx.save();
     if (enterRow(row.id)) rowBox(RR[row.id], play ? m.accent : hexA(groupColor(row.id), 0.5), play ? m.rowPlay : m.row);
     ctx.restore();
@@ -1455,7 +1459,7 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
   rows.forEach((row, i) => {
     const r = RR[row.id];
     const on = i === menu.cursor;
-    const play = row.id === 'quick' || row.id === 'draft' || row.id === 'online';
+    const play = row.id === 'quick' || row.id === 'daily' || row.id === 'draft' || row.id === 'online';
     const card = row.id === 'collection';
     const ht = menu.hoverAmount(row.id, dt);
     const pk = menu.pressAmount(row.id, now);
@@ -1745,9 +1749,16 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
       const look = GROUP_LOOK[row.id as GroupId];
       const ink = on ? INK.dark : INK[look.ink];
       const slim = r.h < 50;
-      const u = slim ? 1.5 : short ? 2.5 : 5;
-      const bs = 16 * u + (short ? 10 : 8);
-      const bx = r.x + 18;
+      // The badge fits inside the heading's frame whatever its height (headings slim down while
+      // another group is open): the usual size when there's room, else whole-pixel steps down.
+      const pad = short ? 10 : 8;
+      const nominal = slim ? 1.5 : short ? 2.5 : 5;
+      const fit = (r.h - (short ? 12 : 18) - pad) / 16;
+      const u = nominal <= fit ? nominal : fit >= 2 ? Math.floor(fit) : Math.max(1, Math.floor(fit * 2) / 2);
+      const bs = 16 * u + pad;
+      // The name keeps its place: a smaller badge sits in the middle of the usual badge's slot.
+      const slot = 16 * (short ? 2.5 : 5) + pad;
+      const bx = Math.round(r.x + 18 + (slot - bs) / 2);
       const by = Math.round(mid - bs / 2);
       // The badge: an ink square with a soft tint of the group color and a lit top edge, then the icon.
       ctx.fillStyle = c.ink;
@@ -1759,7 +1770,7 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
       ctx.fillRect(bx + 3, by + 2, bs - 6, 2);
       const bob = isOpenNow(row) ? 0 : Math.round(Math.sin(performance.now() / 420 + bx) * 0.6);
       ctx.drawImage(iconCanvas(row.id as GroupId), bx + (bs - 16 * u) / 2, by + (bs - 16 * u) / 2 + bob, 16 * u, 16 * u);
-      const tx = bx + bs + 14;
+      const tx = r.x + 18 + slot + 14;
       // Short (phone) headings are 58 tall: a smaller name keeps it and the summary inside the frame.
       // Slimmed headings (another group is open) get a smaller name so it stays inside the frame.
       const scale = slim ? 3 : short ? 4 : r.h < 100 ? 5 : 6;
@@ -1862,17 +1873,25 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
       }
       ctx.restore();
     } else {
-      if (play) drawPixelType(ctx, `${on ? '▶ ' : ''}${row.label.toUpperCase()}`, r.x + 16, mid, short ? 3 : 4, on ? INK.dark : row.id === 'draft' ? INK.teal : row.id === 'online' ? INK.coral : INK.gold);
-      else pxText(ctx, `${on ? '▶ ' : ''}${row.label}`, r.x + 16, mid, short ? 2 : 3, on ? INK.dark : INK.cream, 'left', r.w * 0.6);
+      const labelW = play
+        ? drawPixelType(ctx, `${on ? '▶ ' : ''}${row.label.toUpperCase()}`, r.x + 16, mid, short ? 3 : 4, on ? INK.dark : row.id === 'draft' ? INK.teal : row.id === 'online' ? INK.coral : row.id === 'daily' ? INK.cream : INK.gold)
+        : pxText(ctx, `${on ? '▶ ' : ''}${row.label}`, r.x + 16, mid, short ? 2 : 3, on ? INK.dark : INK.cream, 'left', r.w * 0.6);
       const hint = on ? INK.dark : INK.dim;
+      // A hint on the right gets only the room the label leaves (none when that's too little to read).
+      const room = r.w - 16 - labelW - 14 - 16;
+      const side = (text: string, share: number) => {
+        const maxW = Math.min(r.w * share, room);
+        if (maxW >= 48) pxText(ctx, text, r.x + r.w - 14, mid, 1, hint, 'right', maxW);
+      };
       const oi = row.id === 'online' ? menu.onlineInfo() : null;
       if (oi?.challenges) badge(ctx, theme, r.x + r.w - 80, mid + 1, oi.challenges === 1 ? 'CHALLENGE!' : `${oi.challenges} CHALLENGES`);
-      else if (oi) pxText(ctx, oi.hint, r.x + r.w - 14, mid, 1, hint, 'right', r.w * 0.28);
-      if (row.id === 'leaderboard') pxText(ctx, menu.leaderboardHint(), r.x + r.w - 14, mid, 1, hint, 'right', r.w * 0.4);
+      else if (oi) side(oi.hint, 0.28);
+      if (row.id === 'daily') side(menu.dailyInfo(), 0.3);
+      if (row.id === 'leaderboard') side(menu.leaderboardHint(), 0.4);
       if (row.id === 'characters') {
         if (ex.newRewards) badge(ctx, theme, r.x + r.w - 70, mid + 1, `${ex.newRewards} NEW REWARD${ex.newRewards === 1 ? '' : 'S'}`);
       }
-      if (row.id === 'install') pxText(ctx, menu.appInfo(), r.x + r.w - 14, mid, 1, hint, 'right', r.w * 0.4);
+      if (row.id === 'install') side(menu.appInfo(), 0.4);
       if (row.id === 'account') {
         const info = menu.accountInfo();
         if (info.alert) badge(ctx, theme, r.x + r.w - 60, mid + 1, `${info.alert} TO REVIEW`);

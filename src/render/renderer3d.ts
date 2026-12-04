@@ -21,7 +21,9 @@ import { suitSprite } from '../core/spacesuit';
 import { matchSprite } from '../core/sprite';
 import { drawHeldPaddle } from './paddle';
 import { setSideBusy } from './sideGames';
-import { addPlayerBox, alphaOverPlayers, clearPlayerBoxes } from './overlap';
+import { colorAssist, reducedMotion } from '../access';
+import { bodyMood } from './mood';
+import { addPlayerBox, alphaOverPlayers, belowHud, clearPlayerBoxes, hitsHud, noteSpan } from './overlap';
 import { drawMoon } from './moon3d';
 import { drawBasement, drawTableAt } from './basement3d';
 import { disc, IDENTITY, ring, screenEllipse } from './prims';
@@ -269,13 +271,40 @@ export function viewports(cfg: GameConfig, v: View, layout: Layout): Viewport[] 
   const x0 = inset.left;
   const width = Math.max(1, v.width - inset.left - inset.right);
   if (layout === 'split') {
-    const half = Math.floor((width - 4) / 2);
+    const half = Math.floor((width - SPLIT_GAP) / 2);
     return [make('A', x0, half), make('B', x0 + width - half, half)];
   }
   return [make(layout === 'behindB' ? 'B' : 'A', x0, width)];
 }
 
 let lastViewports: Viewport[] = [];
+/** The frame between the two halves of split screen, in screen pixels. */
+const SPLIT_GAP = 12;
+
+/**
+ * The split-screen divider: a dark wood post with gold trim down both edges (like the phone
+ * layout's side columns), so it reads as a frame between the views, not part of either room.
+ */
+function drawSplitFrame(ctx: CanvasRenderingContext2D, x0: number, x1: number, y: number, h: number): void {
+  const w = x1 - x0;
+  if (w <= 0) return;
+  ctx.fillStyle = '#0d0a08';
+  ctx.fillRect(x0, y, w, h);
+  if (w >= 8) {
+    ctx.fillStyle = '#3f2512';
+    ctx.fillRect(x0 + 3, y, w - 6, h);
+    ctx.fillStyle = '#5a361c';
+    ctx.fillRect(x0 + 4, y, 1, h);
+    // Plank seams down the post.
+    ctx.fillStyle = '#2a190c';
+    for (let yy = y + 37; yy < y + h; yy += 74) ctx.fillRect(x0 + 3, yy, w - 6, 2);
+  }
+  ctx.fillStyle = '#c8902a';
+  ctx.fillRect(x0 + 1, y, 1, h);
+  ctx.fillRect(x1 - 2, y, 1, h);
+  ctx.fillStyle = 'rgba(255, 209, 102, 0.35)';
+  ctx.fillRect(x0 + 2, y, 1, h);
+}
 
 
 /** Draw the 3D view(s) onto the main canvas. */
@@ -306,6 +335,7 @@ export function renderGame3D(ctx: CanvasRenderingContext2D, theme: Theme, v: Vie
     // (The vignette is baked into the room's pixel art: basement3d.ts, moon3d.ts.)
     if (labels) drawLabels(ctx, theme, game, vp);
   }
+  if (vps.length === 2) drawSplitFrame(ctx, vps[0].x + vps[0].w, vps[1].x, Math.min(vps[0].y, vps[1].y), Math.max(vps[0].h, vps[1].h));
 }
 
 /** Which cup (if any) of `cups` is under a main-canvas point, in whichever viewport it falls. */
@@ -440,8 +470,27 @@ function drawScene(b: CanvasRenderingContext2D, h: CanvasRenderingContext2D, f: 
     .sort((a, c) => viewDepth(c.pos) - viewDepth(a.pos));
   // While the other team aims on this screen, the players in front fade so its marker (often right
   // behind them, near this end of the table) stays readable.
+  // The same while the ball is on its way to them or on their side (the ball and their own cups are
+  // right behind them then).
   const otherAims = (t: TeamId) => ui && showsAim(game, vp, t === 'A' ? 'B' : 'A');
-  for (const { p, pos } of nearPeople) drawPerson(f, theme, game, cam, p, pos, vp.team === p.team, isActive(p), otherAims(p.team));
+  const incoming = (t: TeamId) => !!st.rally && st.rally.target === t && game.ball.status === 'flying';
+  for (const { p, pos } of nearPeople) drawPerson(f, theme, game, cam, p, pos, vp.team === p.team, isActive(p), otherAims(p.team) || incoming(p.team));
+}
+
+/** Each near player's see-through amount, eased toward its target (so fading in and out is smooth). */
+const nearAlpha = new Map<string, { a: number; t: number }>();
+function easedAlpha(game: Game, p: PlayerId, target: number): number {
+  const id = `${p.team}-${p.side}`;
+  const cur = nearAlpha.get(id);
+  if (!cur || game.time < cur.t || game.time - cur.t > 1) {
+    nearAlpha.set(id, { a: target, t: game.time });
+    return target;
+  }
+  const dt = game.time - cur.t;
+  const a = target + (cur.a - target) * Math.exp(-dt * 10);
+  cur.a = a;
+  cur.t = game.time;
+  return a;
 }
 
 function drawPerson(b: CanvasRenderingContext2D, theme: Theme, game: Game, cam: Camera, p: PlayerId, feet: Vec3, fromBehind: boolean, active: boolean, fade = false): void {
@@ -485,20 +534,24 @@ function drawPerson(b: CanvasRenderingContext2D, theme: Theme, game: Game, cam: 
   const q = (v: number, k = 24) => Math.round(v * k) / k;
   const raw0 = hitPose(game, p);
   const pose = { crouch: q(raw0.crouch), lunge: q(raw0.lunge), stretch: q(raw0.stretch) };
-  const moving = pose.lunge !== 0 || pose.crouch !== 0 || pose.stretch !== 0;
-  const ballAt = moving ? project(cam, game.ball.pos) : null;
+  const mood = bodyMood(game, p);
+  const lift = Math.round(mood.lift * hgt);
+  const striking = pose.lunge !== 0 || pose.crouch !== 0 || pose.stretch !== 0;
+  const moving = striking || mood.sx !== 1 || mood.sy !== 1;
+  const ballAt = striking ? project(cam, game.ball.pos) : null;
   const dir = ballAt ? Math.sign(ballAt.x - base.x) || 1 : 1;
   const w0 = (hgt * sprite.w) / sprite.h;
-  const sy = 1 - 0.07 * pose.crouch + 0.06 * pose.stretch;
-  const sx = 1 + 0.06 * pose.crouch - 0.04 * pose.stretch + 0.05 * Math.max(0, pose.lunge);
-  const swing = q(0.3 - 0.7 * pose.crouch + 1.3 * Math.max(0, pose.lunge) + 0.05 * Math.sin(game.time * 2 + p.side.length), 40);
-  // Your own team, seen over their shoulders, is a little see-through so the table stays readable.
-  if (fromBehind) b.globalAlpha = fade ? 0.45 : 0.88;
+  const sy = q((1 - 0.07 * pose.crouch + 0.06 * pose.stretch) * mood.sy, 200);
+  const sx = q((1 + 0.06 * pose.crouch - 0.04 * pose.stretch + 0.05 * Math.max(0, pose.lunge)) * mood.sx, 200);
+  const swing = q(striking || mood.swing === null ? 0.3 - 0.7 * pose.crouch + 1.3 * Math.max(0, pose.lunge) + 0.05 * Math.sin(game.time * 2 + p.side.length) : mood.swing, 40);
+  // Your own team, seen over their shoulders, is a little see-through so the table stays readable
+  // (more so while the ball or the other team's marker is right behind them).
+  if (fromBehind) b.globalAlpha = easedAlpha(game, p, fade ? 0.42 : 0.88);
   // Drawn as a figure (crisp.ts): on the scene's pixel grid with an ink outline and a lit and a
   // shaded side, like the cups and table.
   const reach = w0 * 0.9 + hgt * 0.35;
-  const key = `p${idOf(sprite)}:${Math.round(hgt)}:${dir}:${pose.crouch}:${pose.lunge}:${pose.stretch}:${swing}:${fromBehind ? 1 : 0}`;
-  drawFigure(b, base.x, base.y, reach, reach, hgt * 1.35, hgt * 0.12, (x) => {
+  const key = `p${idOf(sprite)}:${Math.round(hgt)}:${dir}:${pose.crouch}:${pose.lunge}:${sx}:${sy}:${swing}:${fromBehind ? 1 : 0}`;
+  drawFigure(b, base.x, base.y - lift, reach, reach, hgt * 1.35, hgt * 0.12, (x) => {
     if (moving) {
       x.translate(Math.round(dir * pose.lunge * hgt * 0.08), Math.round(pose.crouch * hgt * 0.02));
       x.rotate(dir * pose.lunge * 0.11);
@@ -514,7 +567,7 @@ function drawPerson(b: CanvasRenderingContext2D, theme: Theme, game: Game, cam: 
     }
   }, key);
   b.globalAlpha = 1;
-  const y = Math.round(head.y);
+  const y = Math.round(head.y) - lift;
   if (active) {
     // A small bobbing marker over the head of whoever is up.
     const bob = Math.round(Math.sin(game.time * 6) * 2);
@@ -590,17 +643,37 @@ function drawTimingRings(b: CanvasRenderingContext2D, theme: Theme, game: Game, 
     const late = Math.max(0, offset) / w;
     const radius = Math.max(2, target + early * 18 - late * (target - 2));
     const sweet = Math.abs(offset) <= w * 0.25;
-    const col = sweet ? theme.colors.good : offset > 0 ? theme.colors.bad : theme.colors.activeRing;
+    const lateNow = !sweet && offset > 0;
+    // The color-blind cue: blue while early, white in the sweet spot (with four ticks), orange and
+    // broken into dashes once late, so the shape tells them apart as well as the color.
+    const assist = colorAssist();
+    const col = assist ? (sweet ? '#ffffff' : lateNow ? '#ff8c1a' : '#4aa8ff') : sweet ? theme.colors.good : lateNow ? theme.colors.bad : theme.colors.activeRing;
     if (sweet) {
       const a0 = b.globalAlpha;
-      b.globalAlpha = a0 * 0.55;
-      pixelDither(b, cx, cy, target - 1, target - 1, theme.colors.good, Math.floor(game.time * 30) % 2);
+      b.globalAlpha = a0 * (assist ? 0.8 : 0.55);
+      pixelDither(b, cx, cy, target - 1, target - 1, assist ? '#ffffff' : theme.colors.good, Math.floor(game.time * 30) % 2);
       b.globalAlpha = a0;
     }
     pixelRing(b, cx, cy, target + 1, target + 1, 3, ink);
     pixelRing(b, cx, cy, target, target, 1, '#ffffff');
-    pixelRing(b, cx, cy, radius + 1, radius + 1, 4, ink);
-    pixelRing(b, cx, cy, radius, radius, 2, col);
+    if (assist && lateNow) {
+      pixelRing(b, cx, cy, radius + 1, radius + 1, 4, ink, 8);
+      pixelRing(b, cx, cy, radius, radius, 2, col, 8);
+    } else {
+      pixelRing(b, cx, cy, radius + 1, radius + 1, 4, ink);
+      pixelRing(b, cx, cy, radius, radius, 2, col);
+    }
+    if (assist && sweet) {
+      const d = Math.round(radius + 4);
+      for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
+        const tx = Math.round(cx - 0.5 + dx * d);
+        const ty = Math.round(cy - 0.5 + dy * d);
+        b.fillStyle = ink;
+        b.fillRect(tx - 2, ty - 2, 5, 5);
+        b.fillStyle = col;
+        b.fillRect(tx - 1, ty - 1, 3, 3);
+      }
+    }
   }
 }
 
@@ -941,15 +1014,25 @@ function drawHitCallout(ctx: CanvasRenderingContext2D, theme: Theme, fb: NonNull
   // The last 0.3 s it blinks out (on/off steps) instead of a smooth fade.
   const left = FEEDBACK_LIFE - age;
   if (left < 0.3 && Math.floor(left * 20) % 2 === 0) return;
-  const shake = st.shake && age < 0.3 ? (Math.floor(age * 40) % 2 ? 1 : -1) * unit * 2 : 0;
+  const shake = st.shake && age < 0.3 && !reducedMotion() ? (Math.floor(age * 40) % 2 ? 1 : -1) * unit * 2 : 0;
   const bw = big.width * S;
   const bh = big.height * S;
   const sw = small ? small.width * unit : 0;
   const half = Math.max(bw, sw) / 2 + 6;
-  const cx = Math.round(Math.max(vp.x + half, Math.min(vp.x + vp.w - half, x)) + shake);
+  let cx = Math.round(Math.max(vp.x + half, Math.min(vp.x + vp.w - half, x)) + shake);
   const noteH = small ? small.height * unit + unit : 0;
   // The bottom of the callout sits on the name-tag line (the hitter's tag is hidden meanwhile).
-  const cy = Math.round(Math.max(minY + bh / 2, Math.min(maxY - 20, y - noteH - bh / 2 + bh * 0.15 - rise)));
+  let cy = Math.round(Math.max(minY + bh / 2, Math.min(maxY - 20, y - noteH - bh / 2 + bh * 0.15 - rise)));
+  // Clear of the HUD (the referee's note, the team panels): slid to the nearer side of the note at
+  // the same height if that's clear, else down below whatever HUD box is over it.
+  const covers = (x0: number, y0: number) => hitsHud(ctx, x0 - half, y0 - bh / 2, half * 2, bh + noteH);
+  if (covers(cx, cy)) {
+    const ref = noteSpan(ctx);
+    const sides = ref ? [ref.x0 - half - 6, ref.x1 + half + 6].sort((a, b) => Math.abs(a - cx) - Math.abs(b - cx)) : [];
+    const side = sides.find((sx) => sx - half >= vp.x && sx + half <= vp.x + vp.w && !covers(sx, cy));
+    if (side !== undefined) cx = Math.round(side + shake);
+    else cy = Math.round(belowHud(ctx, cx - half, cx + half, cy - bh / 2, 6) + bh / 2);
+  }
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   // Over another player it goes partly see-through.
@@ -1012,28 +1095,39 @@ function drawLabels(ctx: CanvasRenderingContext2D, theme: Theme, game: Game, vp:
   const minY = vp.y + theme.hudTop + 24;
   const maxY = vp.y + vp.h - theme.hudBottom - 24;
   const fbNow = game.feedback && game.time - game.feedback.time < FEEDBACK_LIFE ? game.feedback : null;
-  for (const p of game.shownPlayers()) {
+  const shownNow = game.shownPlayers();
+  // The hitter as shown now (a team of one moves between the two spots, so it's the team's one player).
+  const hitter = (fp: PlayerId): PlayerId => {
+    const mates = shownNow.filter((x) => x.team === fp.team);
+    return mates.length === 1 ? mates[0] : fp;
+  };
+  for (const p of shownNow) {
     const who = game.participant(p);
     // The hitter's callout takes the place of their name tag for a moment.
-    if (fbNow?.player && fbNow.player.team === p.team && fbNow.player.side === p.side) continue;
+    if (fbNow?.player && fbNow.player.team === p.team && hitter(fbNow.player).side === p.side) continue;
     const head = project(vp.cam, { ...standSpot(game, p), z: floorZ + PERSON_HEIGHT + 0.16 });
     if (!head) continue;
     const sx = vp.x + head.x * k;
     const bounds: [number, number] = [vp.x, vp.x + vp.w];
-    const sy = Math.max(minY, Math.min(maxY, vp.y + head.y * k));
     const name = (who.master ? '★ ' : '') + who.name + (st.server.team === p.team && st.server.side === p.side ? ' ●' : '');
     const up = game.activePlayer(p.team);
-    if (up && up.side === p.side) {
-      // Whose turn it is: one bright tag saying what they are about to do.
-      const what = st.phase === 'awaitServe' ? 'SERVE' : st.rally?.cupAtRisk ? 'SAVE!' : 'HIT';
-      pill(ctx, `${what} · ${name}`, sx, sy, c.activeRing, c.activeText, undefined, bounds);
+    const mine = !!up && up.side === p.side;
+    // Whose turn it is: one bright tag saying what they are about to do.
+    const what = st.phase === 'awaitServe' ? 'SERVE' : st.rally?.cupAtRisk ? 'SAVE!' : 'HIT';
+    const text = mine ? `${what} · ${name}` : name;
+    // A tag that would sit on the referee's note (or a team panel) steps down below it.
+    const ph = 6 + 7 * labelScale;
+    const pw = pixelTypeWidth(text, labelScale) + 8 + 4 * labelScale;
+    const sy = Math.max(belowHud(ctx, sx - pw / 2, sx + pw / 2, minY - ph / 2, 7) + ph / 2, Math.min(maxY, Math.max(minY, vp.y + head.y * k)));
+    if (mine) {
+      pill(ctx, text, sx, sy, c.activeRing, c.activeText, undefined, bounds);
       const spin = game.heldSpin[p.team];
       const style = game.currentStyle(p.team);
       const extra = [game.selectedStyle[p.team] ? style?.name : null, spin ? SPIN_LABELS[spin.type] : null].filter(Boolean).join(' · ');
       if (extra) pill(ctx, extra, sx, sy + 8 + 7 * labelScale, 'rgba(20,14,10,0.85)', c.activeRing, undefined, bounds);
     } else {
       ctx.globalAlpha = 0.85;
-      pill(ctx, name, sx, sy, 'rgba(20,14,10,0.75)', who.nameColor ?? (who.master ? c.master : c.text), undefined, bounds);
+      pill(ctx, text, sx, sy, 'rgba(20,14,10,0.75)', who.nameColor ?? (who.master ? c.master : c.text), undefined, bounds);
       ctx.globalAlpha = 1;
     }
   }
@@ -1074,7 +1168,7 @@ function drawLabels(ctx: CanvasRenderingContext2D, theme: Theme, game: Game, vp:
   // Timing feedback ("Perfect", "Late"...) popping up over the hitter.
   const fb = game.feedback;
   if (fb && game.time - fb.time < FEEDBACK_LIFE) {
-    const p = fb.player ?? game.activePlayer(fb.team) ?? { team: fb.team, side: 'left' as const };
+    const p = hitter(fb.player ?? game.activePlayer(fb.team) ?? { team: fb.team, side: 'left' as const });
     // Above the hitter's head, over their name tag.
     const at = project(vp.cam, { ...standSpot(game, p), z: floorZ + PERSON_HEIGHT + 0.16 });
     if (at) drawHitCallout(ctx, theme, fb, game.time - fb.time, vp.x + at.x * k, vp.y + at.y * k, vp, vp.y + 64, maxY);
@@ -1121,6 +1215,15 @@ function drawLabels(ctx: CanvasRenderingContext2D, theme: Theme, game: Game, vp:
 }
 
 let cupTmpC: HTMLCanvasElement | null = null;
+/**
+ * Finished cup images (drawn, hardened and outlined), by everything that shapes one: where it lands
+ * on screen, its state, the cup look and the outline. A still camera redraws none of them, and a
+ * few hundred small canvases cover split screen and the menu's side tables.
+ */
+type CupImage = { c: HTMLCanvasElement; x0: number; y0: number; w: number; h: number };
+const cupImages = new Map<string, CupImage>();
+let cupImagesTheme: Theme | null = null;
+const CUP_IMAGES_MAX = 160;
 
 /** How a cup moves right now: a jolt when the ball hits it, a tremble while it's at risk, a bounce as it's sunk. */
 export interface CupMotion {
@@ -1180,21 +1283,12 @@ function drawCupCrisp(h: CanvasRenderingContext2D, theme: Theme, cfg: GameConfig
   const w = x1 - x0;
   const hh = y1 - y0;
   if (w <= 0 || hh <= 0 || w > 400 || hh > 400) return drawCup(h, theme, cfg, cam, cup, selected, time);
-  const cupTmp = (cupTmpC ??= document.createElement('canvas'));
-  if (cupTmp.width < w || cupTmp.height < hh) {
-    cupTmp.width = Math.max(cupTmp.width, w);
-    cupTmp.height = Math.max(cupTmp.height, hh);
-  }
-  const t = cupTmp.getContext('2d', { willReadFrequently: true })!;
-  t.setTransform(1, 0, 0, 1, 0, 0);
-  t.clearRect(0, 0, w, hh);
-  t.setTransform(1, 0, 0, 1, -x0, -y0);
-  drawCup(t, theme, cfg, cam, cup, selected, time);
-  t.setTransform(1, 0, 0, 1, 0, 0);
   // Small, far cups get a lighter outline (a full one would swamp them); a cup in danger a colored one.
-  crispLayer(t, w, hh, motion.ink ? 255 : Math.round(Math.max(60, Math.min(200, (top.rx - 4) * 30))), motion.ink);
+  const outline = motion.ink ? 255 : Math.round(Math.max(60, Math.min(200, (top.rx - 4) * 30)));
+  const img = cupImage(theme, cfg, cam, cup, selected, time, top, bot, { x0, y0, w, h: hh }, outline, motion.ink);
+  const cupTmp = img.c;
   if (motion === STILL || (!motion.rot && !motion.lift && motion.sx === 1 && motion.sy === 1)) {
-    h.drawImage(cupTmp, 0, 0, w, hh, x0, y0, w, hh);
+    h.drawImage(cupTmp, 0, 0, img.w, img.h, img.x0, img.y0, img.w, img.h);
     return;
   }
   // Moving: about the middle of its base.
@@ -1205,8 +1299,53 @@ function drawCupCrisp(h: CanvasRenderingContext2D, theme: Theme, cfg: GameConfig
   h.translate(bx, by - motion.lift);
   h.rotate(motion.rot);
   h.scale(motion.sx, motion.sy);
-  h.drawImage(cupTmp, 0, 0, w, hh, x0 - bx, y0 - by, w, hh);
+  h.drawImage(cupTmp, 0, 0, img.w, img.h, img.x0 - bx, img.y0 - by, img.w, img.h);
   h.restore();
+}
+
+/** A cup's finished image: from the cache when nothing about it changed, else drawn afresh (and kept). */
+function cupImage(theme: Theme, cfg: GameConfig, cam: Camera, cup: Cup, selected: boolean, time: number, top: { x: number; y: number; rx: number; ry: number }, bot: { x: number; y: number; rx: number; ry: number }, box: { x0: number; y0: number; w: number; h: number }, outline: number, ink: readonly number[] | undefined): CupImage {
+  if (cupImagesTheme !== theme) {
+    cupImages.clear();
+    cupImagesTheme = theme;
+  }
+  // The penalty pick's ring pulses, so a selected cup is drawn every frame (in the shared scratch canvas).
+  const look = cupLook();
+  const q = (v: number) => Math.round(v * 64);
+  const key = selected
+    ? ''
+    : `${q(top.x)},${q(top.y)},${q(top.rx)},${q(top.ry)},${q(bot.x)},${q(bot.y)},${q(bot.rx)},${q(bot.ry)}|${Math.round(cup.x * 1000)},${Math.round(cup.y * 1000)}|${cup.state}|${look.style}|${look.drink}|${cfg.cups.diameter}|${cfg.physics.cupHeight}|${outline}|${ink ? ink.join(',') : ''}`;
+  if (key) {
+    const hit = cupImages.get(key);
+    if (hit) {
+      // Most recently used goes to the back (the oldest is dropped first).
+      cupImages.delete(key);
+      cupImages.set(key, hit);
+      return hit;
+    }
+  }
+  // A canvas to draw into: a new one, the oldest cached one when the cache is full, or the scratch one.
+  let c: HTMLCanvasElement;
+  if (!key) c = cupTmpC ??= document.createElement('canvas');
+  else if (cupImages.size >= CUP_IMAGES_MAX) {
+    const [oldKey, old] = cupImages.entries().next().value as [string, CupImage];
+    cupImages.delete(oldKey);
+    c = old.c;
+  } else c = document.createElement('canvas');
+  if (c.width < box.w || c.height < box.h) {
+    c.width = Math.max(c.width, box.w);
+    c.height = Math.max(c.height, box.h);
+  }
+  const t = c.getContext('2d', { willReadFrequently: true })!;
+  t.setTransform(1, 0, 0, 1, 0, 0);
+  t.clearRect(0, 0, c.width, c.height);
+  t.setTransform(1, 0, 0, 1, -box.x0, -box.y0);
+  drawCup(t, theme, cfg, cam, cup, selected, time);
+  t.setTransform(1, 0, 0, 1, 0, 0);
+  crispLayer(t, box.w, box.h, outline, ink);
+  const img: CupImage = { c, ...box };
+  if (key) cupImages.set(key, img);
+  return img;
 }
 
 /** A cup in the player's chosen look (render/cups.ts), with the penalty-pick ring when selected. */

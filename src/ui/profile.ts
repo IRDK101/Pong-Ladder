@@ -3,6 +3,7 @@
 // review submitted characters (edit them first if needed), and manage
 // every character in the shared collection.
 
+import { dailyLine, dailySetup, dayKey, type DailyBest } from '../progress/daily';
 import type { GameConfig } from '../config';
 import type { Character } from '../core/character';
 import { characterSprite } from '../core/sprite';
@@ -181,6 +182,9 @@ export class ProfileScreen {
 }
 
 /** Everyone with an approved profile, by XP. */
+/** A short key for this device's best today (so the board's header redraws when it changes). */
+const mineTodayKey = (b: DailyBest | null) => (b ? `${b.day}:${b.score}:${b.won}` : '');
+
 export class LeaderboardScreen {
   private panel: HTMLElement | null = null;
 
@@ -212,17 +216,26 @@ export class LeaderboardScreen {
   private sig = '';
   private table: HTMLElement | null = null;
 
-  /** Rating (Elo from Ranked online matches) first; XP is the other tab. */
-  private tab: 'rating' | 'xp' = 'rating';
+  /** Rating (Elo from Ranked online matches) first; the daily challenge and XP are the other tabs. */
+  private tab: 'daily' | 'rating' | 'xp' = 'rating';
+  /** This browser's best today (shown when the player isn't on the board). */
+  dailyMine: () => DailyBest | null = () => null;
+  /** Open on a tab (the daily challenge's end screen opens the daily board). */
+  showTab(tab: 'daily' | 'rating' | 'xp'): void {
+    this.tab = tab;
+    this.sig = '';
+    this.show();
+  }
 
   show(): void {
     const a = this.account;
     const rows = a.leaderboard();
     const me = a.uid;
-    const sig = JSON.stringify([this.tab, me, a.role, a.mode, a.profiles.size, a.myProfile?.name ?? null, rows.map(({ uid, card }) => [uid, card.name, card.style, card.level, card.xp, card.elo, card.rankedW, card.rankedL, card.moderator ?? false, card.updatedAt])]);
+    const day = dayKey();
+    const sig = JSON.stringify([this.tab, day, me, a.role, a.mode, a.profiles.size, a.myProfile?.name ?? null, this.tab === 'daily' ? this.dailyMine() : null, rows.map(({ uid, card }) => [uid, card.name, card.style, card.level, card.xp, card.elo, card.rankedW, card.rankedL, card.daily ?? null, card.moderator ?? false, card.updatedAt])]);
     const live = this.isShowing();
     if (live && sig === this.sig) return;
-    const headSig = JSON.stringify([this.tab, me, a.role, !!a.myProfile]);
+    const headSig = JSON.stringify([this.tab, day, me, a.role, !!a.myProfile, this.tab === 'daily' ? mineTodayKey(this.dailyMine()) : null]);
     const who = (uid: string, card: PublicProfile) =>
       h('span', { class: 'who' }, this.face(uid, card), styledName(card.name, cleanNameStyle(card.style)), card.moderator ? h('span', { class: 'role-badge role-moderator', style: 'font-size:10px;padding:1px 5px;flex:none' }, 'MOD') : null, uid === me ? h('span', { class: 'dim', style: 'font-size:12px;flex:none' }, 'you') : null);
     const medal = (i: number) => h('span', { class: 'rank' }, i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : String(i + 1));
@@ -237,7 +250,19 @@ export class LeaderboardScreen {
           ),
         )
       : h('div', { class: 'box empty' }, h('p', {}, a.mode === 'online' || a.profiles.size ? 'No Ranked matches yet. Challenge someone online and set Ranked to Yes: everyone starts at 1000.' : 'Sign in to see the leaderboard'));
-    const table = this.tab === 'rating' ? ratingTable : rows.length
+    const today = a.dailyBoard(day);
+    const mineToday = this.dailyMine();
+    const dailyTable = today.length
+      ? h(
+          'div',
+          { class: 'board' },
+          h('div', { class: 'board-row head' }, h('span', {}, '#'), h('span', {}, 'Player'), h('span', {}, 'Score'), h('span', {}, 'Tries')),
+          ...today.map(({ uid, card, best }, i) =>
+            h('div', { class: `board-row${uid === me ? ' me' : ''}${i < 3 ? ` top${i + 1}` : ''}` }, medal(i), who(uid, card), h('span', {}, `${best.score.toLocaleString()}${best.won ? ' ✓' : ''}`), h('span', {}, String(best.tries))),
+          ),
+        )
+      : h('div', { class: 'box empty' }, h('p', {}, a.mode === 'online' || a.profiles.size ? 'Nobody has posted a score today yet. Play the Daily challenge (Play menu) to be first.' : 'Sign in to see the leaderboard'));
+    const table = this.tab === 'daily' ? dailyTable : this.tab === 'rating' ? ratingTable : rows.length
       ? h(
           'div',
           { class: 'board' },
@@ -273,10 +298,21 @@ export class LeaderboardScreen {
     const tabs = h(
       'div',
       { class: 'chips', role: 'tablist' },
+      h('button', { class: this.tab === 'daily' ? 'on' : '', onclick: () => ((this.tab = 'daily'), (this.sig = ''), this.show()) }, 'Daily'),
       h('button', { class: this.tab === 'rating' ? 'on' : '', onclick: () => ((this.tab = 'rating'), (this.sig = ''), this.show()) }, 'Rating'),
       h('button', { class: this.tab === 'xp' ? 'on' : '', onclick: () => ((this.tab = 'xp'), (this.sig = ''), this.show()) }, 'XP'),
     );
-    const blurb = h('p', { class: 'dim', style: 'font-size:12px;margin:0' }, this.tab === 'rating' ? 'Skill rating (Elo) from Ranked online matches: beat a stronger player to gain more.' : 'XP from every game you play.');
+    const setup = dailySetup(day);
+    const blurb =
+      this.tab === 'daily'
+        ? h(
+            'div',
+            { style: 'display:flex;flex-direction:column;gap:4px' },
+            h('p', { style: 'margin:0' }, h('b', {}, `Today: ${setup.name}`), ` · ${dailyLine(setup)}`),
+            h('p', { class: 'dim', style: 'font-size:12px;margin:0' }, 'The same challenge for everyone, new each day at midnight (Eastern). A win scores 1,000, plus 100 a cup left standing and up to 300 for a quick game; your best try counts.'),
+            mineToday && !today.some((r) => r.uid === me) ? h('p', { class: 'dim', style: 'font-size:12px;margin:0' }, `Your best today on this device: ${mineToday.score.toLocaleString()}${mineToday.won ? ' (won)' : ''}.`) : null,
+          )
+        : h('p', { class: 'dim', style: 'font-size:12px;margin:0' }, this.tab === 'rating' ? 'Skill rating (Elo) from Ranked online matches: beat a stronger player to gain more.' : 'XP from every game you play.');
     const panel = h('div', { class: 'panel' }, h('div', { class: 'row spread' }, h('h1', {}, 'Leaderboard'), h('div', { class: 'row' }, edit, h('button', { onclick: () => this.back() }, 'Back to menu'))), tabs, blurb, note, table);
     this.panel = panel;
     this.table = table;

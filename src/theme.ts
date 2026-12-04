@@ -330,11 +330,12 @@ export const theme = {
     fireworks: ['#ffd76a', '#ff9a3c', '#fffaf0', '#ff6a5c'],
   } as Record<string, string[]>,
   fonts: {
-    hud: "14px 'Pixelify Sans', monospace",
-    bar: "600 15px 'Pixelify Sans', monospace",
-    small: "11px 'Pixelify Sans', monospace",
-    label: "600 12px 'Pixelify Sans', monospace",
-    title: "bold 20px 'Pixelify Sans', monospace",
+    // Jersey 10 (narrow, crisp at small sizes): about a quarter larger than the old Pixelify sizes, same widths.
+    hud: "18px 'Jersey 10', 'Pixelify Sans', monospace",
+    bar: "19px 'Jersey 10', 'Pixelify Sans', monospace",
+    small: "14px 'Jersey 10', 'Pixelify Sans', monospace",
+    label: "16px 'Jersey 10', 'Pixelify Sans', monospace",
+    title: "26px 'Jersey 10', 'Pixelify Sans', monospace",
   },
   hudTop: 70,
   hudBottom: 64,

@@ -1,6 +1,6 @@
 // App shell: menu → (draft) → match (one or more games) → win screen. Owns the DOM.
 
-import { allCpu, anyCpu, applyMoon, controllerOf, makeConfig, teamSpots, type Controller, type GameConfig, type TableDesign } from './config';
+import { allCpu, anyCpu, applyMoon, controllerOf, makeConfig, PARTNER_CONTROL, teamSpots, type Controller, type GameConfig, type TableDesign } from './config';
 import { tableArt } from './render/basement3d';
 import { gameStats, sumStats, type GameStats } from './game/stats';
 import { composeBase, composeSprite, PART_OPTIONS, randomParts } from './core/sprite';
@@ -15,13 +15,13 @@ import { canPixelType, flatInk, INK, pixelTypeWidth, pxText } from './render/pix
 import { pickCup3D, renderGame3D, setSceneInset } from './render/renderer3d';
 import { isTyping, Keyboard } from './input/keyboard';
 import { isTouchDevice, TouchControls } from './input/touch';
-import { makeView } from './render/renderer';
+import { makeView, type View } from './render/renderer';
 import { mobileLayout, renderHud, setHudLeftHanded, setTouchHud } from './render/hud';
 import { setCameraZoom } from './render/camera';
 import { RulesScreen } from './ui/rules';
 import { CareerScreens } from './ui/career';
-import { applyCareerResult, careerCharacter, careerLadder, careerLevel, careerUnlocked, newCareer, nextRung, nextUnlock, opponentCharacter, pointsLeft, POINTS_PER_LEVEL, withLook, type Rung } from './progress/career';
-import { HELP, SETTINGS, SPEED_STEPS, speedStepOf, Menu, drawEndScreen, drawHelp, drawMenu, menuLayout, rowRect, type MenuAction, type MenuExtras, type MenuKind } from './ui/menu';
+import { applyCareerResult, careerCharacter, careerLadder, careerLevel, careerLineup, careerUnlocked, newCareer, nextRung, nextUnlock, opponentCharacter, pointsLeft, POINTS_PER_LEVEL, withLook, type Rung } from './progress/career';
+import { HELP, SETTINGS, SPEED_MID, SPEED_STEPS, speedStepOf, Menu, drawEndScreen, drawHelp, drawMenu, menuLayout, rowRect, type MenuAction, type MenuExtras, type MenuKind } from './ui/menu';
 import { playerLevel } from './progress/unlocks';
 import { characterSprite } from './core/sprite';
 import { setSideCast } from './render/sideGames';
@@ -40,6 +40,9 @@ import { participantFrom } from './ui/prematch';
 import { ProfileEditor } from './ui/profileEdit';
 import { cleanCupLook, CUP_STYLES, cupLook, DRINKS, setCupLook } from './render/cups';
 import { GameSounds, MUSIC_LEVELS, playMusic, setMusicLevel, setVolume, sfx, stopMusic, unlockAudio, VOLUMES } from './audio';
+import { setAccess, systemReducedMotion } from './access';
+import { Replay } from './game/replay';
+import { cleanDailyBest, dailyLine, dailyOpponent, dailyScore, dailySetup, dayKey, nextDailyBest, type DailyBest } from './progress/daily';
 import { AIM_PACE, cleanPrefs, DEFAULT_PREFS, PREFS_KEY, SettingsScreen, toggleFullscreen, type Prefs } from './ui/settings';
 import { CharacterPicker, loadSelection, mySlots, otherPinnedFor, otherSlots, pinnedFor, playersLabel, SELECTION_KEY, TablePicker } from './ui/picker';
 import { showBackup } from './ui/backup';
@@ -334,11 +337,13 @@ if (location.hash === '#debug') {
     run: (a: MenuAction) => runMenuAction(a),
     setInputs: (fn: typeof debugInputs) => (debugInputs = fn),
     cpu: (team: TeamId, level: Difficulty) => new CpuController(team, level, Math.random),
+    newCharacter,
   };
 }
 
 function toMenu(note = ''): void {
   overlay.hide();
+  replay.clear();
   menuNote = note;
   if (screen !== 'menu') menu.entered();
   screen = 'menu';
@@ -533,6 +538,7 @@ function recordGame(): void {
   store.matches.save(record);
   // A career match counts for the career only.
   if (game.cfg.career) return recordCareer(game);
+  const dailyNote = game.cfg.daily && winner ? recordDaily(game) : '';
   const side = game.cfg.players.mode === 'coop' ? 'A' : (game.cfg.players.mySide ?? 'A');
   // A line-up with no human on your side (CPUs only) earns nothing.
   if (game.cfg.players.mode === 'custom' && allCpu(game.cfg, side)) {
@@ -548,6 +554,7 @@ function recordGame(): void {
       ? 'No XP yet: your profile is waiting for approval'
       : 'Make a profile (Your profile) to earn XP from games'
     : `Your side (Team ${side}): +${gained} XP` + (boxes > res.boxesBefore ? ` · LEVEL UP! ${boxes} loot box${boxes === 1 ? '' : 'es'} in the Collection` : '');
+  if (dailyNote) xpNote = res.counted ? `${dailyNote} · +${gained} XP` : dailyNote;
   // Online: the guest's XP comes from the host's record of the game.
   if (online?.role === 'host') online.link.sendFinal(matchXp(baseCfg, record, 'B'), lastStats);
 }
@@ -617,6 +624,10 @@ const characters = new CharactersScreen(overlay, store, baseCfg, account, () => 
 const collection = new CollectionScreen(overlay, store, baseCfg, account, characters, () => toMenu(), () => moderator.show('review'));
 const moderator = new ModeratorScreen(overlay, store, baseCfg, account, characters, () => toMenu());
 const leaderboard = new LeaderboardScreen(overlay, account, () => toMenu(), () => profileScreen.show(), () => profileEditor.open());
+leaderboard.dailyMine = () => {
+  const b = localDaily();
+  return b && b.day === dayKey() ? b : null;
+};
 const onlineScreen = new OnlineScreen(overlay, {
   me: () => {
     const cfg = menu.config(baseCfg);
@@ -794,6 +805,7 @@ function applyPrefs(): void {
   setVolume(VOLUMES[prefs.volume]);
   setMusicLevel(MUSIC_LEVELS[prefs.music]);
   baseCfg.hitting.aimSpeed = BASE_AIM_SPEED * AIM_PACE[prefs.aim];
+  setAccess({ reducedMotion: prefs.motion === 'reduced' || (prefs.motion === 'auto' && systemReducedMotion()), colorAssist: prefs.colorAssist, vibrate: prefs.vibrate });
   // A match in progress takes the new aim speed too.
   if (game) game.cfg.hitting.aimSpeed = baseCfg.hitting.aimSpeed;
 }
@@ -801,6 +813,14 @@ applyPrefs();
 const settingsScreen = new SettingsScreen(overlay, prefs, applyPrefs, () => (paused && screen === 'playing' ? showPause() : toMenu()), () => (paused && screen === 'playing' ? null : () => runMenuAction('backup')));
 const rulesScreen = new RulesScreen(overlay, menu, () => toMenu());
 const sounds = new GameSounds();
+/**
+ * The instant replay: the end of each local game is recorded, and when it's decided the winning
+ * shot plays back in slow motion (a moment after the last cup goes), then loops behind the end card.
+ */
+const replay = new Replay();
+/** When (performance.now) the replay starts and stops playing on its own (the card comes in then). */
+let replayFrom = 0;
+let replayTo = 0;
 // Sound needs a first key press or click; M mutes, F switches full screen.
 let unmuteTo = prefs.volume || DEFAULT_PREFS.volume;
 window.addEventListener('pointerdown', unlockAudio, true);
@@ -993,8 +1013,11 @@ function startCareerMatch(): void {
   const step = road[rung];
   const opp = { ...step.char, id: step.id };
   const cfg = menu.config(baseCfg);
-  cfg.teamSize = 1;
-  cfg.players = { mode: 'coop', cpu: step.cpu, mySide: 'A' };
+  // With a teammate picked it's 2v2: you and them (a CPU as sharp as this rung's) against the
+  // opponent and a partner from the next rung down.
+  const { mate, oppMate } = careerLineup(s, road, rung);
+  cfg.teamSize = mate && oppMate ? 2 : 1;
+  cfg.players = mate && oppMate ? { mode: 'custom', cpu: step.cpu, control: { ...PARTNER_CONTROL }, partner: true } : { mode: 'coop', cpu: step.cpu, mySide: 'A' };
   // The ball speeds up as you climb (the Speed setting doesn't apply to career matches).
   const pace = SPEED_STEPS[Math.max(0, Math.min(SPEED_STEPS.length - 1, step.speedStep))];
   cfg.physics.timeScale = pace.timeScale;
@@ -1007,7 +1030,8 @@ function startCareerMatch(): void {
     cfg.venue = 'saints';
   }
   cfg.career = { rung, opp: step.id, height: step.height };
-  startMatch(cfg, quickRoster([me, opp], 1, Math.random, { 'A-left': me, 'A-right': me, 'B-left': opp, 'B-right': opp }));
+  if (mate && oppMate) startMatch(cfg, quickRoster([me, mate, opp, oppMate], 2, Math.random, { 'A-left': me, 'A-right': mate, 'B-left': opp, 'B-right': oppMate }));
+  else startMatch(cfg, quickRoster([me, opp], 1, Math.random, { 'A-left': me, 'A-right': me, 'B-left': opp, 'B-right': opp }));
 }
 /** A career match ended: its XP, levels and unlocks, and climbing the ladder. */
 function recordCareer(g: Game): void {
@@ -1033,6 +1057,78 @@ function recordCareer(g: Game): void {
   if (res.unlocked.length) bits.push(`unlocked ${res.unlocked.map((u) => u.name).join(', ')}`);
   xpNote = bits.join(' · ');
 }
+/** The daily challenge's best so far in this browser (the leaderboard keeps approved players'). */
+const DAILY_KEY = 'dartmouth-pong/daily/v1';
+function localDaily(): DailyBest | null {
+  try {
+    return cleanDailyBest(JSON.parse(kv.getItem(DAILY_KEY) ?? 'null'));
+  } catch {
+    return null;
+  }
+}
+/** Today's best, from this browser or the player's card (whichever is better). */
+function todaysDaily(): DailyBest | null {
+  const day = dayKey();
+  const mine = [localDaily(), account.myProfile?.daily ?? null].filter((b): b is DailyBest => !!b && b.day === day);
+  return mine.sort((a, b) => b.score - a.score)[0] ?? null;
+}
+/** The menu row's hint, worked out at most every few seconds (the menu asks every frame). */
+let dailyHint = { at: -1e9, text: '' };
+menu.dailyInfo = () => {
+  const now = performance.now();
+  if (now - dailyHint.at < 3000) return dailyHint.text;
+  const best = todaysDaily();
+  dailyHint = { at: now, text: best ? `Best today ${best.score.toLocaleString()}${best.won ? ' · won' : ''}` : dailyLine(dailySetup()) };
+  return dailyHint.text;
+};
+
+/** The daily challenge: today's setup, the same for everyone, you against today's CPU. */
+function startDaily(): void {
+  const d = dailySetup();
+  const cfg = menu.config(baseCfg);
+  cfg.teamSize = 1;
+  cfg.players = { mode: 'coop', cpu: d.cpu, mySide: 'A' };
+  const pace = SPEED_STEPS.find((st) => st.label === d.speed) ?? SPEED_STEPS[SPEED_MID];
+  cfg.physics.timeScale = pace.timeScale;
+  cfg.hitting.windowScale = pace.window;
+  cfg.formation = d.formation;
+  cfg.design = d.design;
+  applyMoon(cfg, d.moon);
+  if (d.moon) {
+    cfg.venue = 'saints';
+    cfg.moonSpot = d.spot;
+  }
+  cfg.matchFormat = 'single';
+  cfg.skiCollision = false;
+  cfg.view = 'behindA';
+  cfg.daily = d.day;
+  const mine = account.usable();
+  const me = pinnedFor(cfg, selection, mine)['A-left'] ?? mine[0];
+  const opp = dailyOpponent(account.everyone().filter((c) => c.id !== me?.id), d.day);
+  if (!me || !opp) return startMatch(cfg, quickFor(cfg));
+  startMatch(cfg, quickRoster([me, opp], 1, Math.random, { 'A-left': me, 'A-right': me, 'B-left': opp, 'B-right': opp }));
+}
+/** A daily challenge game ended: its score, today's best, and the board. Returns the end screen's line. */
+function recordDaily(g: Game): string {
+  dailyHint.at = -1e9;
+  const st = g.engine.peek();
+  const won = st.winner === 'A';
+  // (Game time runs at the speed setting's pace: back to seconds on the clock.)
+  const score = dailyScore({ won, myCupsLeft: g.engine.cupsRemaining('A'), theirCupsLeft: g.engine.cupsRemaining('B'), cups: st.cups.B.length, secs: g.time / Math.max(0.1, g.cfg.physics.timeScale) });
+  const day = g.cfg.daily!;
+  const prev = todaysDaily();
+  const best = nextDailyBest(prev && prev.day === day ? prev : null, day, score, won);
+  try {
+    kv.setItem(DAILY_KEY, JSON.stringify(best));
+  } catch {
+    /* storage full or blocked: the score still shows */
+  }
+  const posted = account.recordDaily(best);
+  const isBest = best.score === score && (!prev || prev.day !== day || score > prev.score);
+  const rank = posted ? account.dailyBoard(day).findIndex((r) => r.uid === account.uid) + 1 : 0;
+  return `Daily challenge: ${score.toLocaleString()} points${isBest ? ' · NEW BEST' : ` · best ${best.score.toLocaleString()}`}${rank ? ` · #${rank} today` : posted === null ? ' · make a profile to post it' : ''}`;
+}
+
 const characterPicker = new CharacterPicker(overlay, () => menu.config(baseCfg), account, selection, saveSelection, () => toMenu());
 
 function runMenuAction(action: MenuAction): void {
@@ -1040,6 +1136,8 @@ function runMenuAction(action: MenuAction): void {
   switch (action) {
     case 'quick':
       return startMatch(cfg, quickFor(cfg));
+    case 'daily':
+      return startDaily();
     case 'draft':
       return openPanel(() =>
         new PrematchFlow(overlay, store, cfg, Math.random, account, {
@@ -1242,24 +1340,46 @@ function frame(dt: number): void {
       const ph = g.engine.peek().phase;
       online.link.sendState(g.netState(), performance.now(), remote.hit || local.hit, ph === 'rally' || ph === 'serveInFlight' || g.tossing);
     } else g.update(dt, debugInputs ? debugInputs(g) : liveInputs(g));
+    if (!online && !g.cfg.tutorial) replay.record(g);
     if (g.engine.peek().phase === 'gameOver') {
       recordGame();
       gameOverAt = performance.now();
+      // The winning shot again, in slow motion, before the end card (local games).
+      replayFrom = replayTo = 0;
+      if (!online && !g.cfg.tutorial && replay.cut(g, g.engine.peek().winner!)) {
+        replayFrom = gameOverAt + 1000;
+        replayTo = replayFrom + Math.min(6, replay.duration(g)) * 1000;
+        gameOverAt = replayTo;
+      }
       screen = 'gameEnd';
       // A one-game local match is decided: go straight to its end screen (one screen, not two the same).
       if (!online && g.match.gamesToWin === 1 && g.continueMatch()) {
         screen = 'matchEnd';
-        matchEndAt = performance.now();
+        matchEndAt = gameOverAt;
       }
     }
   } else {
     g.update(dt, { A: idleInput(), B: idleInput() });
   }
 
-  renderGame3D(ctx, theme, view, g, layoutFor(g.cfg));
-  renderHud(ctx, theme, view, g);
+  // After a game: the replay (once it starts), playing on a stand-in copy of the game.
+  const nowMs = performance.now();
+  const ending = screen === 'gameEnd' || screen === 'matchEnd';
+  const shown = ending && replay.clip && replayFrom && nowMs >= replayFrom ? (replay.at(g, (nowMs - replayFrom) / 1000) ?? g) : g;
+  renderGame3D(ctx, theme, view, shown, layoutFor(g.cfg));
+  renderHud(ctx, theme, view, shown);
+  if (shown !== g) drawReplayBadge(ctx, view, nowMs < replayTo);
   // The tutorial: Coach's tip for this moment.
   if (g.cfg.tutorial && screen === 'playing') drawTutorialTip(ctx, view.width, view.height, tutorialTip(g, touch.enabled), touch.enabled);
+  // While the replay plays on its own, the end card waits; a press skips to it.
+  if (ending && nowMs < replayTo) {
+    if (nowMs > replayFrom + 250 && (anyPressed(['hit']) || takeEndClick())) {
+      gameOverAt = matchEndAt = replayTo = nowMs;
+      touch.clear();
+    }
+    dropEndPresses();
+    return;
+  }
 
   // Short pause so the final call is readable before the overlay accepts input.
   const ready = performance.now() - gameOverAt > 800;
@@ -1339,6 +1459,27 @@ function frame(dt: number): void {
     }
     else if (anyPressed(['hit']) || takeEndClick()) leaveMatchEnd();
   }
+}
+
+/** The instant replay's tag: "REPLAY" with a blinking red dot, low in the middle (bigger while it plays on its own). */
+function drawReplayBadge(c: CanvasRenderingContext2D, v: View, solo: boolean): void {
+  const s = solo ? 2 : 1;
+  const text = solo ? 'REPLAY · SLOW MOTION' : 'REPLAY';
+  const w = pixelTypeWidth(text, s) + 28 + 8 * s;
+  const h = 10 + 7 * s;
+  const x = Math.round(v.width / 2 - w / 2);
+  const y = Math.round(v.height - h - (touch.visible ? 14 : 52));
+  c.save();
+  c.fillStyle = '#0d0a08';
+  c.fillRect(x - 2, y, w + 4, h);
+  c.fillRect(x, y - 2, w, h + 4);
+  c.fillStyle = 'rgba(20, 14, 10, 0.92)';
+  c.fillRect(x, y, w, h);
+  c.fillStyle = (performance.now() / 500) % 2 < 1.3 ? '#ff5a4a' : '#55261a';
+  const d = 4 + 2 * s;
+  c.fillRect(x + 10, Math.round(y + h / 2 - d / 2), d, d);
+  pxText(c, text, x + 18 + d + (w - 28 - d) / 2, y + h / 2, s, INK.cream, 'center');
+  c.restore();
 }
 
 /** "Freshman Fred won with 2 cups to spare" (or "on the last cup"): the single-game end screen's subtitle. */

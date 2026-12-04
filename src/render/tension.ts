@@ -5,6 +5,7 @@
 // and trembles on its own once a rally gets long. When the point ends the bar
 // drains and the count fades out.
 
+import { reducedMotion } from '../access';
 import type { Game } from '../game/game';
 import { drawPixelType } from './pixelFont';
 
@@ -86,7 +87,7 @@ const shownFor = new WeakMap<Game, Shown>();
 
 /** A little shake: smooth noise from the clock, `amp` pixels at most. */
 function shake(now: number, amp: number, seed: number): { x: number; y: number } {
-  if (amp <= 0) return { x: 0, y: 0 };
+  if (amp <= 0 || reducedMotion()) return { x: 0, y: 0 };
   const t = now / 1000;
   return {
     x: Math.round((Math.sin(t * 47 + seed) * 0.6 + Math.sin(t * 83 + seed * 2.1) * 0.4) * amp),

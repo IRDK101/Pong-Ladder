@@ -142,15 +142,15 @@ describe('pre-game menu', () => {
   it('the home screen is the Collection card and four drop-down groups, one open at a time (Play first)', () => {
     const m = new Menu();
     expect(m.open).toBe('gPlay');
-    expect(m.rows().map((r) => r.id)).toEqual(['careerToggle', 'collection', 'gMatch', 'gPlay', 'quick', 'draft', 'online', 'gMore']);
+    expect(m.rows().map((r) => r.id)).toEqual(['careerToggle', 'collection', 'gMatch', 'gPlay', 'quick', 'daily', 'draft', 'online', 'gMore']);
     // Up/down walk the rows and wrap.
     m.focus('collection');
     const seen: string[] = [];
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 9; i++) {
       seen.push(m.current);
       m.move(1, 0);
     }
-    expect(seen).toEqual(['collection', 'gMatch', 'gPlay', 'quick', 'draft', 'online', 'gMore', 'careerToggle']);
+    expect(seen).toEqual(['collection', 'gMatch', 'gPlay', 'quick', 'daily', 'draft', 'online', 'gMore', 'careerToggle']);
     // A heading opens its group (closing the others); activating the open one closes it.
     m.focus('gMore');
     expect(m.activate()).toBeNull();

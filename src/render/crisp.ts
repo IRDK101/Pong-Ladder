@@ -112,9 +112,10 @@ export function snapToArt(x: CanvasRenderingContext2D, art: HTMLCanvasElement): 
 /**
  * A pixel-art ring traced on the canvas pixel grid: every pixel whose center is
  * within the band between two ellipses (same center, `rx`/`ry` and inner
- * fraction `inner`) is filled. Hard edged, no anti-aliasing.
+ * fraction `inner`) is filled. Hard edged, no anti-aliasing. With `dashes`, it is broken into that
+ * many dashes (and as many gaps) around.
  */
-export function pixelRing(x: CanvasRenderingContext2D, cx: number, cy: number, rx: number, ry: number, band: number, color: string): void {
+export function pixelRing(x: CanvasRenderingContext2D, cx: number, cy: number, rx: number, ry: number, band: number, color: string, dashes = 0): void {
   if (rx < 0.5 || ry < 0.5) return;
   x.fillStyle = color;
   const x0 = Math.floor(cx - rx - 1);
@@ -131,6 +132,7 @@ export function pixelRing(x: CanvasRenderingContext2D, cx: number, cy: number, r
       if (out > 1) continue;
       const inn = rin > 0 && ryin > 0 ? (dx * dx) / (rin * rin) + (dy * dy) / (ryin * ryin) : 2;
       if (inn < 1) continue;
+      if (dashes && Math.floor(((Math.atan2(dy, dx) / (Math.PI * 2) + 1.0625) * dashes * 2) % (dashes * 2)) % 2) continue;
       x.fillRect(px, py, 1, 1);
     }
   }
@@ -153,6 +155,14 @@ export function pixelDither(x: CanvasRenderingContext2D, cx: number, cy: number,
 const figTmp: { c: HTMLCanvasElement | null } = { c: null };
 /** Finished figures by pose (see drawFigure's `key`): most frames a player holds the same pose, so this is drawn once. */
 const figCache = new Map<string, { c: HTMLCanvasElement; ox: number; oy: number }>();
+/**
+ * How many finished poses to keep: the players (each breathing, swinging, hopping) and the side
+ * tables' rallies all cycle through a few each, and a smaller cache kept redrawing them.
+ */
+const FIG_CACHE_MAX = 128;
+/** And at most this many pixels across them all (about 12 MB): big close-up figures count for more. */
+const FIG_CACHE_AREA = 3_000_000;
+let figArea = 0;
 const ids = new WeakMap<object, number>();
 let nextId = 1;
 /** A short stable id for an object (a sprite), for cache keys. */
@@ -172,12 +182,27 @@ export function idOf(o: object): number {
 export function drawFigure(into: CanvasRenderingContext2D, fx: number, fy: number, left: number, right: number, up: number, down: number, draw: (x: CanvasRenderingContext2D) => void, key?: string, ink: readonly number[] = INK): void {
   const hit = key ? figCache.get(key) : undefined;
   if (hit) {
+    // Most recently used to the back (the oldest is dropped first).
+    figCache.delete(key!);
+    figCache.set(key!, hit);
     into.drawImage(hit.c, Math.round(fx) - hit.ox, Math.round(fy) - hit.oy);
     return;
   }
   const w = Math.max(1, Math.ceil(left + right) + 2);
   const h = Math.max(1, Math.ceil(up + down) + 2);
-  let c = key ? document.createElement('canvas') : figTmp.c;
+  // A cached pose gets its own canvas (the oldest one's, once the cache is full); otherwise the scratch one.
+  let c: HTMLCanvasElement | null = figTmp.c;
+  if (key) {
+    c = null;
+    // Drop the least recently used until there's room (reusing the last canvas dropped).
+    while (figCache.size && (figCache.size >= FIG_CACHE_MAX || figArea + w * h > FIG_CACHE_AREA)) {
+      const [oldKey, old] = figCache.entries().next().value!;
+      figCache.delete(oldKey);
+      figArea -= old.c.width * old.c.height;
+      c = old.c;
+    }
+    c ??= document.createElement('canvas');
+  }
   if (!c) c = figTmp.c = document.createElement('canvas');
   if (key) {
     c.width = w;
@@ -198,9 +223,8 @@ export function drawFigure(into: CanvasRenderingContext2D, fx: number, fy: numbe
   x.restore();
   finishFigure(x, w, h, ink);
   if (key) {
-    // Keep the most recent few dozen (the oldest go first): plenty for the poses in use right now.
-    if (figCache.size >= 32) figCache.delete(figCache.keys().next().value!);
     figCache.set(key, { c, ox, oy });
+    figArea += w * h;
   }
   into.drawImage(c, 0, 0, w, h, Math.round(fx) - ox, Math.round(fy) - oy, w, h);
 }
@@ -208,54 +232,94 @@ export function drawFigure(into: CanvasRenderingContext2D, fx: number, fy: numbe
 /** Hard edges, a lit side (left) and a shaded side (right), and an ink outline, on a figure drawn over transparency. */
 export function finishFigure(x: CanvasRenderingContext2D, w: number, h: number, ink: readonly number[] = INK): void {
   const img = x.getImageData(0, 0, w, h);
-  const d = img.data;
+  const box = finishPixels(img.data, w, h, ink);
+  // Only the part that changed goes back (most of a figure's box is empty air).
+  if (box) x.putImageData(img, 0, 0, box.x, box.y, box.w, box.h);
+}
+
+let mask = new Uint8Array(0);
+/**
+ * finishFigure's pixel work on RGBA data (`d`, `w` × `h`), in place. Returns the box it changed
+ * (null when the layer was empty).
+ */
+export function finishPixels(d: Uint8ClampedArray, w: number, h: number, ink: readonly number[] = INK): { x: number; y: number; w: number; h: number } | null {
   const n = w * h;
-  const s = new Uint8Array(n);
-  for (let i = 0; i < n; i++) {
-    if (d[i * 4 + 3] >= 128) {
-      s[i] = 1;
-      d[i * 4 + 3] = 255;
-    } else d[i * 4 + 3] = 0;
+  if (mask.length < n) mask = new Uint8Array(n);
+  const s = mask;
+  s.fill(0, 0, n);
+  // Snap opacity (solid or clear), noting the box of anything drawn and of the solid part.
+  let ax0 = w, ay0 = h, ax1 = -1, ay1 = -1;
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let c = 0; c < w; c++) {
+      const o = (row + c) * 4 + 3;
+      const a = d[o];
+      if (!a) continue;
+      if (c < ax0) ax0 = c;
+      if (c > ax1) ax1 = c;
+      if (y < ay0) ay0 = y;
+      ay1 = y;
+      if (a >= 128) {
+        s[row + c] = 1;
+        d[o] = 255;
+        if (c < x0) x0 = c;
+        if (c > x1) x1 = c;
+        if (y < y0) y0 = y;
+        y1 = y;
+      } else d[o] = 0;
+    }
   }
+  if (ax1 < 0) return null;
+  const changed = () => {
+    const bx = Math.max(0, ax0 - 1);
+    const by = Math.max(0, ay0 - 1);
+    return { x: bx, y: by, w: Math.min(w - 1, ax1 + 1) - bx + 1, h: Math.min(h - 1, ay1 + 1) - by + 1 };
+  };
+  if (x1 < 0) return changed();
   const tone = (i: number, k: number) => {
     const o = i * 4;
     d[o] = Math.min(255, d[o] * k);
     d[o + 1] = Math.min(255, d[o + 1] * k);
     d[o + 2] = Math.min(255, d[o + 2] * k);
   };
-  // Along each row: the run of solid pixels gets a shadow band on its right and a lit edge on its left.
-  for (let y = 0; y < h; y++) {
+  // Along each row: a wide run of solid pixels gets a faint shadow on its right edge and a faint
+  // lit edge on its left (kept light: a strong band read as a heavy drop shadow).
+  for (let y = y0; y <= y1; y++) {
     let a = -1;
-    for (let i0 = 0; i0 <= w; i0++) {
+    for (let i0 = x0; i0 <= x1 + 1; i0++) {
       const on = i0 < w && s[y * w + i0];
       if (on && a < 0) a = i0;
       if (!on && a >= 0) {
         const len = i0 - a;
-        if (len >= 4) {
-          const band = Math.max(1, Math.round(len * 0.14));
-          for (let k = i0 - band; k < i0; k++) tone(y * w + k, 0.74);
-          tone(y * w + a, 1.16);
+        if (len >= 6) {
+          const band = Math.max(1, Math.round(len * 0.08));
+          for (let k = i0 - band; k < i0; k++) tone(y * w + k, 0.9);
+          tone(y * w + a, 1.05);
         }
         a = -1;
       }
     }
   }
-  // Light from above: the top pixel of each column catches it.
-  for (let i0 = 0; i0 < w; i0++)
-    for (let y = 1; y < h; y++)
-      if (s[y * w + i0] && !s[(y - 1) * w + i0]) tone(y * w + i0, 1.12);
-  // The ink outline round the silhouette.
-  for (let y = 0; y < h; y++)
-    for (let i0 = 0; i0 < w; i0++) {
+  // Light from above: the top pixel of each column catches a little of it.
+  for (let i0 = x0; i0 <= x1; i0++)
+    for (let y = Math.max(1, y0); y <= y1; y++)
+      if (s[y * w + i0] && !s[(y - 1) * w + i0]) tone(y * w + i0, 1.05);
+  // The outline round the silhouette: a dark shade of the color it borders ("selective" outline),
+  // leaning toward the ink, so it frames the figure without a hard black line. (It only reads solid
+  // pixels and only writes clear ones, so it can work in place.)
+  for (let y = Math.max(0, y0 - 1); y <= Math.min(h - 1, y1 + 1); y++)
+    for (let i0 = Math.max(0, x0 - 1); i0 <= Math.min(w - 1, x1 + 1); i0++) {
       const i = y * w + i0;
       if (s[i]) continue;
-      if ((i0 > 0 && s[i - 1]) || (i0 < w - 1 && s[i + 1]) || (y > 0 && s[i - w]) || (y < h - 1 && s[i + w])) {
-        const o = i * 4;
-        d[o] = ink[0];
-        d[o + 1] = ink[1];
-        d[o + 2] = ink[2];
-        d[o + 3] = 255;
-      }
+      const nb = i0 > 0 && s[i - 1] ? i - 1 : i0 < w - 1 && s[i + 1] ? i + 1 : y > 0 && s[i - w] ? i - w : y < h - 1 && s[i + w] ? i + w : -1;
+      if (nb < 0) continue;
+      const o = i * 4;
+      const q = nb * 4;
+      d[o] = Math.round(d[q] * 0.3 + ink[0] * 0.55);
+      d[o + 1] = Math.round(d[q + 1] * 0.3 + ink[1] * 0.55);
+      d[o + 2] = Math.round(d[q + 2] * 0.3 + ink[2] * 0.55);
+      d[o + 3] = 235;
     }
-  x.putImageData(img, 0, 0);
+  return changed();
 }

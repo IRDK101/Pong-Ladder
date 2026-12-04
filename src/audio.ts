@@ -4,6 +4,7 @@
 // game's state each frame and plays what changed, so it works the same for a
 // local match and for an online mirror.
 
+import { buzz } from './access';
 import type { TeamId } from './core/types';
 import type { Game } from './game/game';
 
@@ -321,12 +322,18 @@ export class GameSounds {
     if (!first) {
       const fb = game.feedback;
       const swung = fb && fb.time !== this.fbTime;
-      if (hits !== this.hits) sfx.hit(swung && fb.quality !== null ? fb.quality : 0.5);
-      else if (swung && fb.quality === null) sfx.whiff();
+      if (hits !== this.hits) {
+        sfx.hit(swung && fb.quality !== null ? fb.quality : 0.5);
+        // Phones buzz on your own hits (a firmer buzz for a perfect one).
+        if (swung && (you === null || fb.team === you)) buzz(fb.quality !== null && fb.quality > 0.85 ? 28 : 14);
+      } else if (swung && fb.quality === null) sfx.whiff();
       for (let i = 0; i < fxKeys.length; i++) {
         if (this.fx.has(fxKeys[i])) continue;
-        if (game.cupFx[i].kind === 'sink') sfx.sink();
-        else sfx.cupHit();
+        if (game.cupFx[i].kind === 'sink') {
+          sfx.sink();
+          // A double buzz for your sink, one long one when they sink yours.
+          buzz(you !== null && game.cupFx[i].team === you ? 70 : [25, 40, 45]);
+        } else sfx.cupHit();
       }
       // A table bounce: the ball was falling and now rises, right at the surface.
       const b = game.ball;
@@ -341,8 +348,13 @@ export class GameSounds {
       }
       const over = st.phase === 'gameOver';
       if (over && !this.over) {
-        if (you === null || st.winner === you) sfx.win();
-        else sfx.lose();
+        if (you === null || st.winner === you) {
+          sfx.win();
+          buzz([40, 60, 40, 60, 120]);
+        } else {
+          sfx.lose();
+          buzz(150);
+        }
       }
     }
     this.game = game;

@@ -49,7 +49,7 @@ export function drawTutorialTip(ctx: CanvasRenderingContext2D, w: number, h: num
   pixelFrame(ctx, x, y, bw, bh, { edge: '#4fd6c4', fill: 'rgba(10, 24, 24, 0.9)', accent: '#4fd6c4', ink: '#0d0a08' });
   drawPixelType(ctx, 'COACH', x + 14, y + 12, 1, INK.teal);
   // The tip, wrapped onto up to two lines.
-  ctx.font = mobile ? '12px "Pixelify Sans", monospace' : '15px "Pixelify Sans", monospace';
+  ctx.font = mobile ? '16px "Jersey 10", "Pixelify Sans", monospace' : '19px "Jersey 10", "Pixelify Sans", monospace';
   const words = text.split(' ');
   const lines: string[] = [];
   let cur = '';

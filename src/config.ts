@@ -104,6 +104,8 @@ export interface GameConfig {
   career?: { rung: number; opp: string; height: number };
   /** The career's tutorial match: slow, with the coach's tips on screen. */
   tutorial?: boolean;
+  /** The daily challenge: the day it's for (YYYY-MM-DD). */
+  daily?: string;
   /** On the Moon: where the table stands (the landing site, or down in a crater). */
   moonSpot?: 'landing' | 'crater';
   /** Camera: behind Team A, or split screen (each team's own view). */

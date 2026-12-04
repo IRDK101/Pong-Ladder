@@ -66,18 +66,18 @@ export function nameTag(name: string, master: boolean, color: string | null = nu
 }
 
 /** The pixel fonts the menus use (the game's own lettering is drawn; these cover HTML text). */
-export const PIXEL_BODY = "'Pixelify Sans', ui-monospace, Menlo, Consolas, monospace";
+export const PIXEL_BODY = "'Jersey 10', 'Pixelify Sans', ui-monospace, Menlo, Consolas, monospace";
 export const PIXEL_CAPS = "'Silkscreen', 'Pixelify Sans', ui-monospace, monospace";
 
 /** Load the pixel fonts once (the page falls back to monospace until they arrive, or if they can't). */
 export function loadPixelFonts(): void {
   if (document.getElementById('pong-pixel-fonts')) return;
   const pre = h('link', { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' });
-  const link = h('link', { id: 'pong-pixel-fonts', rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&family=Silkscreen:wght@400;700&display=swap' });
+  const link = h('link', { id: 'pong-pixel-fonts', rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Jersey+10&family=Pixelify+Sans:wght@400;600;700&family=Silkscreen:wght@400;700&display=swap' });
   // Canvas text doesn't ask for fonts by itself: load them for it once the stylesheet is in.
   link.addEventListener('load', () => {
     try {
-      for (const f of ["15px 'Pixelify Sans'", "600 15px 'Pixelify Sans'", "bold 20px 'Pixelify Sans'", "13px 'Silkscreen'"]) void document.fonts?.load(f);
+      for (const f of ["18px 'Jersey 10'", "15px 'Pixelify Sans'", "600 15px 'Pixelify Sans'", "bold 20px 'Pixelify Sans'", "13px 'Silkscreen'"]) void document.fonts?.load(f);
     } catch {
       /* no font loading API: the CSS still applies to the menus */
     }
@@ -91,7 +91,10 @@ export function injectStyles(theme: Theme): void {
   const c = theme.colors;
   const css = `
   #ui { position: fixed; inset: 0; overflow: auto; background: ${c.overlay}; color: ${c.text};
-    font: 15px/1.45 ${PIXEL_BODY}; z-index: 5; -webkit-font-smoothing: none;
+    font: 15px/1.5 ${PIXEL_BODY}; z-index: 5; -webkit-font-smoothing: none;
+    /* Jersey 10 is narrow: drawn about a quarter larger than its nominal size (same line widths as
+       before, taller letters). At the 15px body size that is two screen pixels per font pixel. */
+    font-size-adjust: 0.536;
     padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 24px max(16px, env(safe-area-inset-left, 0px));
     box-sizing: border-box; }
   #ui[hidden] { display: none !important; }
@@ -373,8 +376,8 @@ export function injectStyles(theme: Theme): void {
   ${NAME_STYLE_CSS(c.gold)}
     /* Road to Masters screens. */
   #ui .ladder-rung { display: flex; gap: 12px; align-items: center; padding: 8px 12px; }
-  #ui .ladder-rung .rung-num { font-family: ${PIXEL_CAPS}; font-size: 22px; color: ${c.textDim}; width: 32px; text-align: center; }
-  #ui .ladder-rung .rung-tag { font-family: ${PIXEL_CAPS}; font-size: 11px; padding: 3px 8px; border: 2px solid ${c.uiEdge}; color: ${c.textDim}; }
+  #ui .ladder-rung .rung-num { font-family: ${PIXEL_CAPS}; font-size-adjust: none; font-size: 22px; color: ${c.textDim}; width: 32px; text-align: center; }
+  #ui .ladder-rung .rung-tag { font-family: ${PIXEL_CAPS}; font-size-adjust: none; font-size: 11px; padding: 3px 8px; border: 2px solid ${c.uiEdge}; color: ${c.textDim}; }
   #ui .ladder-rung.beaten { opacity: 0.7; }
   #ui .ladder-rung.beaten .rung-tag { border-color: ${c.good}; color: ${c.good}; }
   #ui .ladder-rung.next { border-color: ${c.gold}; box-shadow: inset 0 0 0 2px ${c.gold}; }
@@ -384,24 +387,27 @@ export function injectStyles(theme: Theme): void {
   #ui .ladder-rung.master:not(.beaten) { background: linear-gradient(90deg, rgba(255, 196, 64, 0.12), transparent 60%); }
   #ui .ladder-rung.master b { color: ${c.gold}; }
   #ui .install-steps { margin: 4px 0 8px; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; font-size: 16px; }
-  #ui .install-steps li::marker { color: ${c.gold}; font-family: ${PIXEL_CAPS}; }
+  #ui .install-steps li::marker { color: ${c.gold}; font-family: ${PIXEL_CAPS}; font-size-adjust: none; }
   #ui .career-mates { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
   #ui .career-mates .mate { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px; text-align: center; font-size: 13px; }
+  #ui .career-mates button.mate { justify-content: center; min-height: 96px; }
+  #ui .career-mates .mate.picked { border-color: ${c.teal}; box-shadow: inset 0 0 0 2px ${c.teal}, 4px 4px 0 rgba(0,0,0,0.45); }
+  #ui .career-mates .mate.picked span { color: ${c.teal}; }
   #ui .career-top { display: flex; flex-wrap: wrap; gap: 14px; align-items: stretch; }
   #ui .career-card { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 18px; }
   #ui .xpbar { height: 12px; background: #2e2820; border: 2px solid ${c.ink}; }
   #ui .xpbar i { display: block; height: 100%; background: ${c.gold}; box-shadow: inset 0 2px 0 rgba(255,255,255,0.4); }
-  #ui .career-stat { display: grid; grid-template-columns: 90px minmax(0, 1fr) 24px 48px; gap: 8px; align-items: center; font-family: ${PIXEL_CAPS}; font-size: 12px; }
+  #ui .career-stat { display: grid; grid-template-columns: 90px minmax(0, 1fr) 24px 48px; gap: 8px; align-items: center; font-family: ${PIXEL_CAPS}; font-size-adjust: none; font-size: 12px; }
   #ui .career-pips { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; }
   #ui .career-pips i { display: block; height: 12px; background: #2e2820; border: 1px solid ${c.ink}; }
   #ui .career-unlocks { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; }
   #ui .career-unlocks .unlock { display: grid; grid-template-columns: 52px 1fr auto; gap: 6px; padding: 6px 10px; background: ${c.button}; border: 2px solid ${c.uiEdge}; opacity: 0.6; font-size: 13px; }
   #ui .career-unlocks .unlock.got { opacity: 1; border-color: ${c.gold}; }
-  #ui .career-unlocks .lv { font-family: ${PIXEL_CAPS}; color: ${c.gold}; font-size: 11px; }
+  #ui .career-unlocks .lv { font-family: ${PIXEL_CAPS}; font-size-adjust: none; color: ${c.gold}; font-size: 11px; }
   /* Pixel lettering everywhere: blocky caps for buttons, labels, tabs and names; a readable pixel face for the rest. */
   #ui button, #ui select, #ui h2, #ui .pickname, #ui .spot-role, #ui .spot-name, #ui .team-head, #ui .part-label, #ui .badge, #ui .role-badge,
   #ui .vs-badge, #ui .vs-mark, #ui .board-row.head, #ui .stat-tile b, #ui .thumb span, #ui label.check, #ui .name, #ui .statline > span:first-child,
-  #ui .tabs button, #ui .chips button, #ui b { font-family: ${PIXEL_CAPS}; letter-spacing: 0.02em; }
+  #ui .tabs button, #ui .chips button, #ui b { font-family: ${PIXEL_CAPS}; font-size-adjust: none; letter-spacing: 0.02em; }
   #ui button, #ui select { font-size: 13px; font-weight: 400; }
   #ui button.primary, #ui button.on, #ui .tabs button.on { font-weight: 700; }
   #ui button.small { font-size: 11px; }

@@ -8,6 +8,8 @@
 export const RAMPS = {
   ink: ['#0d0a08', '#1a1614', '#2a2522', '#3d3833', '#57514a', '#7a736a', '#b3a58d', '#cfc8bb', '#f2ead8', '#fff4dc', '#ffffff'],
   slate: ['#14161d', '#22252e', '#2e313b', '#474a55', '#646772', '#868994', '#a9acb6', '#cdd0d8', '#eef0f5'],
+  // Close-set cool grays (the Moon's ground and rock): neighbors this near dither calmly.
+  stone: ['#2f2e33', '#3e3d42', '#4f4e53', '#5d5c61', '#68676b', '#727175', '#7a797d', '#858488', '#8f8e93', '#9c9ba0', '#b9b8bb', '#d4d3d8', '#e2e1e6'],
   wood: ['#1f120a', '#2a190c', '#33200f', '#3f2512', '#4d2e16', '#5a361c', '#6b4223', '#7a4e25', '#8a5a2c', '#b07a43', '#d9b07a', '#f0d6a6'],
   khaki: ['#2b2412', '#3a3016', '#3b3324', '#4a3f24', '#5c4a24', '#7d6a3a', '#9c8550', '#c8b89a', '#c9b07a', '#e6d6a8'],
   clay: ['#2a1a14', '#3d261c', '#4b2a1f', '#5f4232', '#7a5a46', '#9a7a62', '#c4a58a'],
