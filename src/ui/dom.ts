@@ -111,6 +111,10 @@ export function injectStyles(theme: Theme): void {
   #ui .card.pick { cursor: pointer; }
   #ui .card.pick:hover, #ui .card.pick:focus-visible { border-color: ${c.gold}; background: ${c.buttonActive}; }
   #ui .card.taken { opacity: 0.45; cursor: default; }
+  /* Sprite and name stay side by side; a long name wraps in its own column so the cards line up. */
+  #ui .card-head { flex-wrap: nowrap; width: 100%; }
+  #ui .card-id { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+  #ui .card-id .name { overflow-wrap: anywhere; }
   #ui .card .badge { font-size: 12px; padding: 1px 6px; border-radius: 3px; }
   #ui .teamA { color: ${c.teamA}; }
   #ui .teamB { color: ${c.teamB}; }

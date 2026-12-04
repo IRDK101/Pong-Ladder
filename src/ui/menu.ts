@@ -8,7 +8,7 @@ import type { NameStyle } from '../progress/nameStyles';
 import { drawStyledName } from './nameStyle';
 import { updateLabel } from '../version';
 import { panel } from '../render/hud';
-import { drawPixelType, INK, pixelTypeWidth, pxText } from '../render/pixelFont';
+import { drawPixelType, flatInk, INK, pixelTypeWidth, pxText } from '../render/pixelFont';
 import { pixelFrame } from '../render/frame';
 import { pixelVignette } from '../render/palette';
 import { shadeHex } from '../render/prims';
@@ -188,7 +188,6 @@ export interface MenuRow {
 // Phones on their side get a shorter design; tall screens stack everything.
 
 const LX = 56;
-const LW = 470;
 const PX = 28;
 const PW = 504;
 const SH = 436;
@@ -234,9 +233,9 @@ const LOGO_H = 50;
  * switch and the Collection card, spread evenly down the same column height as the groups on the
  * right, so both sides line up. Tall screens stack the three at the top instead.
  */
-function leftStack(kind: MenuKind, car: boolean, app = appCardShown): { title: Box; scale: number; toggle: Box; collection: Box; app: Box } {
+function leftStack(kind: MenuKind, car: boolean, app = appCardShown): { title: Box; scale: number; toggle: Box; collection: Box; app: Box; note: Box } {
   if (kind === 'portrait') {
-    return { title: { x: PX, y: car ? 14 : 24, w: PW, h: 200 }, scale: 4, toggle: { x: PX + 16, y: 262, w: PW - 32, h: 44 }, collection: { x: PX + 16, y: 326, w: PW - 32, h: 38 }, app: { x: PX + 16, y: 374, w: PW - 32, h: 34 } };
+    return { title: { x: PX, y: car ? 14 : 24, w: PW, h: 200 }, scale: 4, toggle: { x: PX + 16, y: 262, w: PW - 32, h: 44 }, collection: { x: PX + 16, y: 326, w: PW - 32, h: 38 }, app: { x: PX + 16, y: 374, w: PW - 32, h: 34 }, note: { x: PX, y: 975, w: PW, h: 20 } };
   }
   const short = kind === 'short';
   const col = short ? { top: 6, bottom: 432 } : { top: 10, bottom: 652 };
@@ -248,9 +247,12 @@ function leftStack(kind: MenuKind, car: boolean, app = appCardShown): { title: B
   const collH = short ? 38 : 104;
   // (The Get the app badge is a circle beside the title, not part of this stack.)
   const appH = 0;
+  // A line under the stack for the menu's note (a welcome, the XP from the last match), so it never
+  // lands on the Collection card. (Wide screens show it above the keys legend instead.)
+  const noteH = short ? 16 : 0;
   const gaps = 2;
   // A close-knit block (gaps kept small), centered on the same height as the groups on the right.
-  const free = col.bottom - col.top - titleH - toggleH - collH - appH;
+  const free = col.bottom - col.top - titleH - toggleH - collH - appH - noteH;
   const gap = Math.max(8, Math.min(short ? 14 : 26, free / (gaps + 2)));
   let y = col.top + (free - gap * gaps) / 2;
   const title = { x, y, w, h: titleH };
@@ -262,7 +264,7 @@ function leftStack(kind: MenuKind, car: boolean, app = appCardShown): { title: B
   // The Get the app badge: a circle in the empty space right of "PONG", on the title's first line.
   const d = short ? 70 : 92;
   void app;
-  return { title, scale, toggle, collection, app: { x: x + w - d - (short ? 6 : 10), y: title.y + (short ? 8 : 14), w: d, h: d } };
+  return { title, scale, toggle, collection, app: { x: x + w - d - (short ? 6 : 10), y: title.y + (short ? 8 : 14), w: d, h: d }, note: { x, y: y - gap + 4, w, h: noteH || 20 } };
 }
 
 /** Where everything sits for a layout, with `open` expanded. Rows of closed groups have no box. */
@@ -1884,7 +1886,7 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
 
   function drawNotes(): void {
   if (short) {
-    if (note) pxText(ctx, note, LX, 386, 1, INK.gold, 'left', LW);
+    if (note) pxText(ctx, note, left.note.x + 2, left.note.y + left.note.h / 2, 1, INK.gold, 'left', left.note.w);
     return;
   }
   if (portrait) {
@@ -2218,9 +2220,8 @@ export function drawEndScreen(ctx: CanvasRenderingContext2D, theme: Theme, scree
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.globalAlpha = ease((t - 0.35) * 3);
-  ctx.font = 'bold 18px monospace';
-  ctx.fillStyle = win ? teamCol : c.textDim;
-  ctx.fillText(e.subtitle, cx, y + 128);
+  const subCol = win ? teamCol : c.textDim;
+  pxText(ctx, e.subtitle, cx, y + 133, 2, flatInk(subCol), 'center', w - 40, theme.fonts.title, subCol);
 
   // Stats: Team A | what | Team B, the better number lit up in its team's color, counting up row by row.
   let ry = y + 166;
@@ -2236,16 +2237,15 @@ export function drawEndScreen(ctx: CanvasRenderingContext2D, theme: Theme, scree
       ['Perfect hits', st.A.perfect, st.B.perfect, String, true],
       ['Misses & faults', st.A.misses + st.A.faults, st.B.misses + st.B.faults, String, false],
     ];
-    const colA = x + 150;
-    const colB = x + w - 150;
+    // Numbers (and the names above them) sit just outside the bars, so long ones like 100% stay clear.
+    const BAR = 120;
+    const colA = cx - 80 - BAR - 10;
+    const colB = cx + 80 + BAR + 10;
     ctx.globalAlpha = ease((t - 0.45) * 3);
     ctx.font = theme.fonts.label;
-    ctx.fillStyle = c.teamA;
-    ctx.fillText(e.names.A.toUpperCase(), colA, ry);
-    ctx.fillStyle = c.teamB;
-    ctx.fillText(e.names.B.toUpperCase(), colB, ry);
-    ctx.fillStyle = c.textDim;
-    ctx.fillText(`LONGEST RALLY: ${st.longestRally}`, cx, ry);
+    pxText(ctx, e.names.A, colA, ry, 1, flatInk(c.teamA), 'right', colA - x - 24, theme.fonts.label, c.teamA);
+    pxText(ctx, e.names.B, colB, ry, 1, flatInk(c.teamB), 'left', x + w - 24 - colB, theme.fonts.label, c.teamB);
+    pxText(ctx, `Longest rally: ${st.longestRally}`, cx, ry, 1, INK.dim, 'center');
     ry += 26;
     statRows.forEach(([label, a, b, fmt, more], i) => {
       const k = ease((t - 0.6 - i * 0.08) * 2.5);
@@ -2253,7 +2253,7 @@ export function drawEndScreen(ctx: CanvasRenderingContext2D, theme: Theme, scree
       ctx.globalAlpha = k;
       // Bars toward the middle show who did more.
       const max = Math.max(a, b, fmt === pct ? 1 : 1);
-      const barW = 120;
+      const barW = BAR;
       const aw = Math.round((a / max) * barW * k);
       const bw = Math.round((b / max) * barW * k);
       ctx.fillStyle = 'rgba(255,255,255,0.05)';
@@ -2266,36 +2266,25 @@ export function drawEndScreen(ctx: CanvasRenderingContext2D, theme: Theme, scree
       ctx.globalAlpha = k;
       const better = a === b ? null : (a > b) === more ? 'A' : 'B';
       const show = (v: number) => fmt(fmt === pct ? v : Math.round(v * k));
-      ctx.font = 'bold 16px monospace';
-      ctx.fillStyle = better === 'A' ? c.teamA : c.text;
-      ctx.fillText(show(a), colA, ry);
-      ctx.fillStyle = better === 'B' ? c.teamB : c.text;
-      ctx.fillText(show(b), colB, ry);
-      ctx.font = theme.fonts.label;
-      ctx.fillStyle = c.textDim;
-      ctx.fillText(label.toUpperCase(), cx, ry);
+      pxText(ctx, show(a), colA, ry, 2, flatInk(better === 'A' ? c.teamA : c.text), 'right');
+      pxText(ctx, show(b), colB, ry, 2, flatInk(better === 'B' ? c.teamB : c.text), 'left');
+      pxText(ctx, label, cx, ry, 1, INK.dim, 'center');
       ry += 26;
     });
   } else {
     ctx.globalAlpha = 0.7;
-    ctx.font = theme.fonts.label;
-    ctx.fillStyle = c.textDim;
-    ctx.fillText('Match stats on the way…', cx, ry);
+    pxText(ctx, 'Match stats on the way…', cx, ry, 1, INK.dim, 'center');
     ry += 26;
   }
   ry += 8;
   ctx.globalAlpha = ease((t - 1.1) * 3);
-  ctx.font = theme.fonts.hud;
-  ctx.fillStyle = c.textDim;
   for (const l of e.lines) {
-    ctx.fillText(l, cx, ry);
+    pxText(ctx, l, cx, ry, 1, INK.dim, 'center', w - 48, theme.fonts.hud, c.textDim);
     ry += 22;
   }
   if (e.prompt) {
     ctx.globalAlpha = 0.65 + 0.35 * Math.sin(t * 4);
-    ctx.fillStyle = m.accent;
-    ctx.font = theme.fonts.label;
-    ctx.fillText(e.prompt.toUpperCase(), cx, y + hgt - 22);
+    pxText(ctx, e.prompt, cx, y + hgt - 22, 1, flatInk(m.accent), 'center', w - 48, theme.fonts.label, m.accent);
   }
   ctx.globalAlpha = 1;
   ctx.restore();

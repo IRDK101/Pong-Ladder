@@ -11,6 +11,7 @@ import { CpuController, type Difficulty } from './game/ai';
 import { coopInput, leadSide } from './game/controllers';
 import { cameraFrame, teamCamera } from './render/camera';
 import { setPixelGrid } from './render/frame';
+import { canPixelType, flatInk, INK, pixelTypeWidth, pxText } from './render/pixelFont';
 import { pickCup3D, renderGame3D, setSceneInset } from './render/renderer3d';
 import { isTyping, Keyboard } from './input/keyboard';
 import { isTouchDevice, TouchControls } from './input/touch';
@@ -607,7 +608,8 @@ function layoutFor(cfg: GameConfig): 'behindA' | 'split' {
 }
 
 function anyPressed(codes: (keyof GameConfig['controls']['A'])[]): boolean {
-  if (codes.includes('hit') && touch.hitPressed()) return true;
+  // A HIT tap is used up here, so it doesn't also count as a hit in the game it starts.
+  if (codes.includes('hit') && touch.hitPressed()) return touch.clear(), true;
   return (['A', 'B'] as TeamId[]).some((t) => codes.some((k) => keyboard.wasPressed(baseCfg.controls[t][k])));
 }
 
@@ -636,6 +638,8 @@ const onlineScreen = new OnlineScreen(overlay, {
     if (account.role === 'viewonly') return 'You opened the game by a public link from outside the moderator’s claude.ai organization, so claude.ai lets you play offline only. Ask the moderator to invite your email, then open the game from that invite and make a profile.';
     return 'Sign in to claude.ai and open the game from your invite, then make a profile for the moderator to approve.';
   },
+  // On the web build (its own sign-in), a missing room is a connection problem, not a claude.ai invite.
+  unreachable: () => (account.signin ? 'The game couldn’t reach the online server. Check your connection, then open Online match again. Everything else works offline.' : null),
   characters: () => account.usable(),
   tableArt: (d) => tableArt(theme, d as TableDesign).toDataURL(),
   tableLocked: (d) => menu.tableLocked(d),
@@ -1242,6 +1246,11 @@ function frame(dt: number): void {
       recordGame();
       gameOverAt = performance.now();
       screen = 'gameEnd';
+      // A one-game local match is decided: go straight to its end screen (one screen, not two the same).
+      if (!online && g.match.gamesToWin === 1 && g.continueMatch()) {
+        screen = 'matchEnd';
+        matchEndAt = performance.now();
+      }
     }
   } else {
     g.update(dt, { A: idleInput(), B: idleInput() });
@@ -1278,17 +1287,19 @@ function frame(dt: number): void {
       team: st.winner!,
       subtitle: online ? (won ? `You beat ${online.otherName}` : `${online.otherName} wins`) : won ? g.teamLine(st.winner!) : `${g.teamLine(st.winner!)} win${g.solo ? 's' : ''}`,
       lines,
-      prompt: ready ? (online ? rematchPrompt() : touch.visible ? 'Tap HIT' : 'Press Space / Enter') : '',
+      prompt: ready ? (online ? rematchPrompt() : touch.visible ? 'Tap HIT' : 'Press Space / Enter or click') : '',
       stats: lastStats,
       names: online ? { A: 'You', B: online.otherName } : { A: g.teamLine('A'), B: g.teamLine('B') },
       t: (performance.now() - gameOverAt) / 1000,
     });
     if (online?.role === 'host') online.link.sendState(g.netState(), performance.now());
-    if (ready && anyPressed(['hit']) && online) {
+    if (!ready) dropEndPresses();
+    const go = ready && (anyPressed(['hit']) || takeEndClick());
+    if (go && online) {
       rematchPressed();
       return;
     }
-    if (ready && anyPressed(['hit'])) {
+    if (go) {
       const w = g.continueMatch();
       if (w) {
         record!.winner = w;
@@ -1301,24 +1312,59 @@ function frame(dt: number): void {
   } else if (screen === 'matchEnd') {
     const you = youTeam(g);
     const won = you === null || g.match.winner === you;
+    const single = g.match.gamesToWin === 1;
+    const mw = g.match.winner!;
+    // A short pause first, so a hit pressed as the game ended doesn't skip past the result.
+    const ready = performance.now() - matchEndAt > 800;
     drawEndScreen(ctx, theme, view, {
-      title: you === null ? `Team ${g.match.winner} wins the match!` : won ? 'Match won!' : 'Match lost',
+      title: single ? (you === null ? `Team ${mw} wins!` : won ? 'Victory!' : 'Defeat') : you === null ? `Team ${mw} wins the match!` : won ? 'Match won!' : 'Match lost',
       mood: won ? 'win' : 'lose',
-      team: g.match.winner!,
-      subtitle: `${g.teamLine(g.match.winner!)} · games ${g.match.wins.A} – ${g.match.wins.B}`,
-      lines: [xpNote || 'Match log saved', touch.visible ? 'Your stats are saved' : 'R: rematch with the same players'],
-      prompt: touch.visible ? 'Tap HIT for the menu' : 'Press Space / Enter for the menu',
+      team: mw,
+      subtitle: single ? spareLine(g, mw) : `${g.teamLine(mw)} · games ${g.match.wins.A} – ${g.match.wins.B}`,
+      lines: [xpNote || 'Match log saved', touch.visible ? 'HIT: play again · MENU: leave' : 'R: rematch with the same players'],
+      prompt: ready ? (touch.visible ? 'Tap HIT to play again' : 'Space / Enter or click: continue') : '',
       stats: record ? sumStats(record.games.map((x) => gameStats(g.cfg, x.log))) : lastStats,
       names: { A: g.teamLine('A'), B: g.teamLine('B') },
       t: (performance.now() - matchEndAt) / 1000,
     });
-    if (anyPressed(['hit'])) {
-      if (record && hasTrackedPlayers(record)) {
-        const rec = record;
-        openPanel(() => showSummary(overlay, store, baseCfg, rec, () => toMenu()));
-      } else toMenu();
+    if (!ready) {
+      // (Drop presses made during the pause.)
+      dropEndPresses();
+      return;
     }
+    // On a phone HIT plays again (MENU leaves); on a keyboard Space / Enter or a click goes on, R plays again.
+    if (touch.visible && touch.hitPressed() && lastMatch) {
+      touch.clear();
+      startMatch(structuredClone(lastMatch.cfg), lastMatch.roster);
+    }
+    else if (anyPressed(['hit']) || takeEndClick()) leaveMatchEnd();
   }
+}
+
+/** "Freshman Fred won with 2 cups to spare" (or "on the last cup"): the single-game end screen's subtitle. */
+function spareLine(g: Game, w: TeamId): string {
+  const n = g.engine.cupsRemaining(w);
+  const who = g.teamLine(w);
+  return n <= 1 ? `${who} won on the last cup` : `${who} won with ${n} cups to spare`;
+}
+/** A click on the end screens: it does what Space / Enter does there. */
+let endClick = false;
+function takeEndClick(): boolean {
+  const c = endClick;
+  endClick = false;
+  return c;
+}
+/** Clicks and HIT taps made while an end screen is still settling don't count. */
+function dropEndPresses(): void {
+  endClick = false;
+  touch.clear();
+}
+/** Leave the match end screen: the match summary (XP for tracked players), else the menu. */
+function leaveMatchEnd(): void {
+  if (record && hasTrackedPlayers(record)) {
+    const rec = record;
+    openPanel(() => showSummary(overlay, store, baseCfg, rec, () => toMenu()));
+  } else toMenu();
 }
 
 /**
@@ -1397,6 +1443,16 @@ window.addEventListener('keydown', (e) => {
   // Mid-match, the first Escape pauses (online: asks first, the match keeps going); the second quits.
   if (screen === 'playing' && !paused) {
     showPause();
+    return;
+  }
+  // In Settings opened from the pause card, Escape goes back to the card rather than quitting.
+  if (screen === 'playing' && paused && !online && !overlay.root.querySelector('.pause-card')) {
+    showPause();
+    return;
+  }
+  // Leaving the match end screen still shows the match summary (the XP earned).
+  if (screen === 'matchEnd' && !online) {
+    leaveMatchEnd();
     return;
   }
   if (screen === 'playing' || screen === 'gameEnd' || screen === 'matchEnd') {
@@ -1486,6 +1542,11 @@ canvas.addEventListener('click', (e) => {
     screen = 'menu';
     return;
   }
+  // On the end screens a click goes on (touch play has its HIT and MENU buttons for that).
+  if ((screen === 'gameEnd' || screen === 'matchEnd') && !touch.visible) {
+    endClick = true;
+    return;
+  }
   if (screen === 'menu') {
     const L = menuLayout(view);
     const mx = (sx - L.ox) / L.s;
@@ -1525,16 +1586,13 @@ function drawToasts(): void {
   if (online && screen === 'playing' && online.link.rtt !== null) {
     const ms = Math.round(online.link.rtt);
     const col = ms < 120 ? theme.colors.good : ms < 250 ? theme.colors.gold : theme.colors.bad;
-    ctx.font = theme.fonts.small;
-    ctx.textAlign = 'left';
     const label = `PING ${ms} ms`;
-    const w = ctx.measureText(label).width + 26;
+    const w = pixelTypeWidth(label, 1) + 28;
     ctx.fillStyle = 'rgba(10, 9, 8, 0.72)';
     ctx.fillRect(12, 96, w, 18);
     ctx.fillStyle = col;
     ctx.fillRect(18, 102, 6, 6);
-    ctx.fillStyle = theme.colors.textDim;
-    ctx.fillText(label, 30, 105.5);
+    pxText(ctx, label, 30, 105, 1, INK.dim, 'left');
   }
   if (flashNote) {
     const t = (performance.now() - flashNote.at) / 1000;
@@ -1543,15 +1601,17 @@ function drawToasts(): void {
       ctx.globalAlpha = Math.min(1, (1.4 - t) * 3);
       ctx.font = theme.fonts.bar;
       ctx.textAlign = 'center';
-      const w = ctx.measureText(flashNote.text).width + 28;
+      const pixel = canPixelType(flashNote.text);
+      // Big letters when they fit across the screen, else small ones.
+      const sc = pixel && pixelTypeWidth(flashNote.text, 2) + 68 < view.width ? 2 : 1;
+      const w = (pixel ? pixelTypeWidth(flashNote.text, sc) : ctx.measureText(flashNote.text).width) + 28;
       const x = view.width / 2;
       ctx.fillStyle = 'rgba(10, 9, 8, 0.85)';
       ctx.fillRect(x - w / 2, 120, w, 30);
       ctx.strokeStyle = theme.colors.gold;
       ctx.lineWidth = 2;
       ctx.strokeRect(x - w / 2 + 1, 121, w - 2, 28);
-      ctx.fillStyle = theme.colors.text;
-      ctx.fillText(flashNote.text, x, 135.5);
+      pxText(ctx, flashNote.text, x, 135, sc, flatInk(theme.colors.text), 'center', view.width - 40, theme.fonts.bar, theme.colors.text);
     }
   }
   ctx.restore();

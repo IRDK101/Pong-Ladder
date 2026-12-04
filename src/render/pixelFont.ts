@@ -61,6 +61,7 @@ const G: Record<string, string[]> = {
   '#': ['.#.#.', '#####', '.#.#.', '.#.#.', '.#.#.', '#####', '.#.#.'],
   '_': ['.....', '.....', '.....', '.....', '.....', '.....', '#####'],
   '★': ['..#..', '.###.', '#####', '.###.', '.#.#.', '#...#', '.....'],
+  '●': ['.....', '.###.', '#####', '#####', '#####', '.###.', '.....'],
   '▶': ['#...', '##..', '###.', '####', '###.', '##..', '#...'],
   '◀': ['...#', '..##', '.###', '####', '.###', '..##', '...#'],
   '×': ['.....', '#...#', '.#.#.', '..#..', '.#.#.', '#...#', '.....'],
@@ -159,13 +160,31 @@ export function pixelType(text: string, ink: PixelInk = INK.gold): HTMLCanvasEle
 /** Draw pixel lettering on a canvas. `y` is the middle of the letters; returns the drawn width. */
 export function drawPixelType(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, scale: number, ink: PixelInk = INK.gold, align: 'left' | 'right' | 'center' = 'left'): number {
   const img = pixelType(text, ink);
-  const w = img.width * scale;
+  // Each dot a whole number of screen pixels when the scale is near one (a slightly
+  // shrunk HUD would otherwise drop rows of the letters), placed on the pixel grid.
+  const m = ctx.getTransform();
+  const flat = m.b === 0 && m.c === 0 && m.a > 0 && m.d > 0;
+  const dev = scale * m.a;
+  const whole = Math.round(dev);
+  const s = flat && whole >= 1 && Math.abs(dev - whole) < 0.25 ? whole / m.a : scale;
+  const w = img.width * s;
   const left = align === 'left' ? x : align === 'right' ? x - w : x - w / 2;
+  let px = Math.round(left - s);
+  let py = Math.round(y - 4.5 * s);
+  if (flat) {
+    px = (Math.round((left - s) * m.a + m.e) - m.e) / m.a;
+    py = (Math.round((y - 4.5 * s) * m.d + m.f) - m.f) / m.d;
+  }
   const smooth = ctx.imageSmoothingEnabled;
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(img, Math.round(left - scale), Math.round(y - 4.5 * scale), w, img.height * scale);
+  ctx.drawImage(img, px, py, w, img.height * s);
   ctx.imageSmoothingEnabled = smooth;
   return w;
+}
+
+/** One-color lettering with the usual dark outline, for small labels in a given color. */
+export function flatInk(color: string): PixelInk {
+  return { top: color, bottom: color, outline: '#1a1006', shadow: 'rgba(0,0,0,0.5)' };
 }
 
 /** Width (canvas px) `text` takes in pixel lettering at `scale`. */

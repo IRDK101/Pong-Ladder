@@ -1703,3 +1703,28 @@ dither.
 **Screens.** The web-panel screens have square corners everywhere, hard
 (unblurred) glows and shadows, hard-edged fills, and pictures drawn as crisp
 pixels.
+
+**Follow-up sweep (same version).**
+- *Small text in a match is pixel lettering.* Pixelify Sans closes the gap in
+  c, C and F below about 20 screen pixels, so on 100%-scaled monitors "cups
+  left" read "oups left" and "CPU" read "OPU". The HUD's small labels (cups
+  left, names, key tags, the referee's note), the ping and flash notes, and
+  the whole end card now use the game's 5×7 lettering.
+- *Lettering snaps to the screen.* A scale within a quarter of a whole number
+  of screen pixels is rounded to it and placed on the pixel grid, so a slightly
+  shrunk HUD no longer drops rows of letters. In the phone layout the
+  referee's note is drawn at double size.
+- *End screens.* A one-game match goes straight to its result: "Victory!",
+  "Defeat" or "Team X wins!", with "won with N cups to spare" or "won on the
+  last cup". A click continues as Space / Enter do. On a phone, HIT plays
+  again and MENU leaves. Leaving (Escape included) still shows the match
+  summary when XP was earned. Taps in the first 0.8 s are ignored, and a HIT
+  tap that starts a game is used up rather than also counting as a hit in it.
+- *Smaller fixes.*
+  - Escape in Settings opened from the pause card goes back to the card.
+  - The phone home screen's note sits under the Collection card.
+  - Character cards keep the name beside the sprite, so cards line up.
+  - In split screen, the "Team X view" tags sit at the foot of the divider,
+    instead of under the team panels.
+  - Online play on the web build explains a failed connection without
+    mentioning claude.ai.

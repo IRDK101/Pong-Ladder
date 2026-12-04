@@ -1,7 +1,7 @@
 // HUD: cup states, server, whose turn, miss counter, referee messages, match score.
 
 import type { Theme } from '../theme';
-import { drawPixelType, INK, pixelTypeWidth, pxText } from './pixelFont';
+import { canPixelType, drawPixelType, flatInk, INK, pixelTypeWidth, pxText } from './pixelFont';
 import { pixelFrame } from './frame';
 import { drawTensionBar } from './tension';
 import { alphaOverPlayers } from './overlap';
@@ -37,6 +37,9 @@ export function mobileLayout(v: { width: number; height: number }): { side: numb
   const top = Math.round(Math.max(118, Math.min(180, v.height * 0.46)));
   return { side, top };
 }
+
+/** Letter size for the referee's note (bigger in the phone layout, where the HUD is drawn shrunk). */
+let noteScale = 1;
 
 export function renderHud(ctx: CanvasRenderingContext2D, theme: Theme, view: View, game: Game): void {
   if (touchHud) return drawMobileHud(ctx, theme, view, game);
@@ -79,11 +82,7 @@ function drawMobileHud(ctx: CanvasRenderingContext2D, theme: Theme, view: View, 
       const ny = free.y + Math.min(free.h, 40) / 2;
       ctx.fillStyle = 'rgba(0,0,0,0.5)';
       ctx.fillRect(px + 4, ny - 10, pw - 8, 20);
-      ctx.font = theme.fonts.label;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = c.textDim;
-      ctx.fillText(names, px + pw / 2, ny, pw - 16);
+      pxText(ctx, names, px + pw / 2, ny, 1, INK.dim, 'center', pw - 16, theme.fonts.label, c.textDim);
     }
   }
   // The middle: only the referee's latest call (it fades), scaled to the screen.
@@ -93,7 +92,10 @@ function drawMobileHud(ctx: CanvasRenderingContext2D, theme: Theme, view: View, 
   ctx.save();
   ctx.translate(side + inset, 0);
   ctx.scale(k, k);
+  // Shrunk this much, the referee's note gets double-size letters (when they fit).
+  noteScale = k < 0.8 ? 2 : 1;
   drawHud(ctx, theme, { ...view, width: mid / k, height: view.height / k }, game, false, false);
+  noteScale = 1;
   ctx.restore();
 }
 
@@ -275,16 +277,16 @@ function drawHud(ctx: CanvasRenderingContext2D, theme: Theme, v: View, game: Gam
   const note = penaltyHint || (msg && age < life && msg.kind !== 'goodServe' ? msg.text : '');
   if (note) {
     ctx.font = theme.fonts.label;
-    const nw = Math.min(W - 2 * M, ctx.measureText(note).width + 26);
+    const ns = canPixelType(note) && pixelTypeWidth(note, noteScale) + 26 <= W - 2 * M ? noteScale : 1;
+    const nw = Math.min(W - 2 * M, (canPixelType(note) ? pixelTypeWidth(note, ns) : ctx.measureText(note).width) + 26);
+    const nh = 17 + 7 * ns;
     const ny = stripBottom + 6;
     ctx.save();
     if (!penaltyHint) ctx.globalAlpha *= Math.min(1, (life - age) / 0.5, age / 0.12);
-    ctx.globalAlpha *= alphaOverPlayers(ctx, W / 2 - nw / 2, ny, nw, 24);
-    pixelFrame(ctx, W / 2 - nw / 2, ny, nw, 24, { edge: penaltyHint ? c.penaltyCursor : 'rgba(92, 77, 40, 0.8)', fill: 'rgba(10, 9, 8, 0.78)', ink: c.ink });
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = penaltyHint ? c.penaltyCursor : c.text;
-    ctx.fillText(note, W / 2, ny + 12, nw - 16);
+    ctx.globalAlpha *= alphaOverPlayers(ctx, W / 2 - nw / 2, ny, nw, nh);
+    pixelFrame(ctx, W / 2 - nw / 2, ny, nw, nh, { edge: penaltyHint ? c.penaltyCursor : 'rgba(92, 77, 40, 0.8)', fill: 'rgba(10, 9, 8, 0.78)', ink: c.ink });
+    const col = penaltyHint ? c.penaltyCursor : c.text;
+    pxText(ctx, note, W / 2, ny + nh / 2, ns, flatInk(col), 'center', nw - 16, theme.fonts.label, col);
     ctx.restore();
   }
   const coop = game.cfg.players.mode === 'coop';
@@ -292,12 +294,10 @@ function drawHud(ctx: CanvasRenderingContext2D, theme: Theme, v: View, game: Gam
   if (!touchHud && W > 2 * 230) {
     ctx.font = theme.fonts.label;
     const tag = (text: string, x: number, align: CanvasTextAlign, col: string) => {
-      const w = ctx.measureText(text).width + 14;
+      const w = (canPixelType(text) ? pixelTypeWidth(text, 1) : ctx.measureText(text).width) + 16;
       const x0 = align === 'left' ? x : x - w;
       panel(ctx, theme, x0, v.height - M - 26, w, 26, col);
-      ctx.fillStyle = col;
-      ctx.textAlign = 'center';
-      ctx.fillText(text, x0 + w / 2, v.height - M - 13);
+      pxText(ctx, text, x0 + w / 2, v.height - M - 13, 1, flatInk(col), 'center', w - 8, theme.fonts.label, col);
     };
     if (game.cfg.players.mode === 'custom') {
       // Only the key sets someone is using.
@@ -344,21 +344,11 @@ function drawTeamPanel(ctx: CanvasRenderingContext2D, theme: Theme, game: Game, 
   const half = live.filter((k) => k.state === 'half').length;
   // Cups left, big.
   const big = drawPixelType(ctx, String(live.length), tx, y + 47, 3, { top: '#fffaf0', bottom: '#f3dcae', outline: c.ink, shadow: 'rgba(0,0,0,0.6)' }, align);
-  ctx.font = theme.fonts.label;
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = align;
-  ctx.fillStyle = c.textDim;
   const nx = left ? tx + big + 6 : tx - big - 6;
-  ctx.fillText(live.length === 1 ? 'cup left' : 'cups left', nx, y + 42, room - big - 6);
-  if (half) {
-    ctx.fillStyle = c.gold;
-    ctx.fillText(`${half} at half`, nx, y + 55, room - big - 6);
-  }
+  pxText(ctx, live.length === 1 ? 'cup left' : 'cups left', nx, y + 42, 1, INK.dim, align, room - big - 6, theme.fonts.label, c.textDim);
+  if (half) pxText(ctx, `${half} at half`, nx, y + 55, 1, flatInk(c.gold), align, room - big - 6, theme.fonts.label, c.gold);
   const names = game.teamLine(team);
-  if (names) {
-    ctx.fillStyle = c.textDim;
-    ctx.fillText(names, tx, y + h - 16, room);
-  }
+  if (names) pxText(ctx, names, tx, y + h - 16, 1, INK.dim, align, room, theme.fonts.label, c.textDim);
 }
 
 /** One pixel per dot, scaled up by 2: the overhead rack. */

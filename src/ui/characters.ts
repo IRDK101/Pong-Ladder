@@ -67,9 +67,9 @@ export function characterCard(c: Character, level: number, extra: HTMLElement[] 
     { class: 'box card', ...attrs },
     h(
       'div',
-      { class: 'row' },
+      { class: 'row card-head' },
       spriteImage(characterSprite(c.sprite, c.cosmetics.spriteItem ?? null), 3),
-      h('div', { style: 'display:flex;flex-direction:column;gap:2px' }, nameTag(c.name, c.master, nameColorOf(c)), h('p', { class: 'dim' }, `Level ${level}`), badgeChips(c)),
+      h('div', { class: 'card-id' }, nameTag(c.name, c.master, nameColorOf(c)), h('p', { class: 'dim' }, `Level ${level}`), badgeChips(c)),
     ),
     statBars(c.stats),
     ...extra,

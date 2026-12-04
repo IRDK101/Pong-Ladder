@@ -1110,7 +1110,12 @@ function drawLabels(ctx: CanvasRenderingContext2D, theme: Theme, game: Game, vp:
   if (vp.team === 'B' || lastViewports.length > 1) {
     ctx.font = theme.fonts.label;
     ctx.textAlign = 'center';
-    pill(ctx, `Team ${vp.team} view`, vp.x + 64, vp.y + theme.hudTop + 30, 'rgba(20,14,10,0.8)', vp.team === 'A' ? c.teamA : c.teamB);
+    // Split screen: at the foot of the divider (the corners belong to the team panels and key
+    // tags, the top middle to the referee). One view: top middle, under the referee's note.
+    const others = lastViewports.filter((o) => o !== vp);
+    const ink = vp.team === 'A' ? c.teamA : c.teamB;
+    if (!others.length) pill(ctx, `Team ${vp.team} view`, vp.x + vp.w / 2, vp.y + theme.hudTop + 52, 'rgba(20,14,10,0.8)', ink);
+    else pill(ctx, `Team ${vp.team} view`, others.some((o) => o.x > vp.x) ? vp.x + vp.w - 80 : vp.x + 80, vp.y + vp.h - 25, 'rgba(20,14,10,0.8)', ink);
   }
   ctx.restore();
 }
