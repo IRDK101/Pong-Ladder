@@ -52,7 +52,8 @@ import { localPoint, stageSize, tryLockLandscape, updateStage } from './app/stag
 import { hasTrackedPlayers, showSummary } from './ui/summary';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
-const ctx = canvas.getContext('2d')!;
+// Opaque: every frame paints the whole canvas, so the page needn't blend it with what's behind.
+const ctx = canvas.getContext('2d', { alpha: false })!;
 const baseCfg = makeConfig();
 // The game fills the window. Drawing happens in CSS pixels; the canvas backing
 // store is scaled by the device pixel ratio so text stays sharp.
@@ -213,7 +214,7 @@ try {
 } catch {
   /* the default look */
 }
-menu.playingAs = () => playersLabel(menu.config(baseCfg));
+menu.playingAs = () => playersLabel(menu.peekConfig(baseCfg));
 menu.leaderboardHint = () => {
   const board = account.leaderboard();
   const i = account.uid ? board.findIndex((r) => r.uid === account.uid) : -1;
@@ -689,7 +690,7 @@ const profileEditor = new ProfileEditor(overlay, baseCfg, account, {
 const menuSprites = new Map<string, ReturnType<typeof characterSprite>>();
 /** The title screen's progress card and picks. */
 function menuExtras(): MenuExtras {
-  const cfg = menu.config(baseCfg);
+  const cfg = menu.peekConfig(baseCfg);
   const lvl = playerLevel(baseCfg, account.progress);
   const pins = pinnedFor(cfg, selection, account.usable());
   return {
@@ -1207,7 +1208,7 @@ function drawBackdrop(dt: number): void {
   }
   const d = demo;
   // The demo plays at whichever table is picked in the menu (the venue is visual only).
-  const pick = menu.config(baseCfg);
+  const pick = menu.peekConfig(baseCfg);
   d.game.cfg.venue = pick.venue;
   d.game.cfg.design = pick.design;
   if (!!d.game.cfg.moon !== !!pick.moon) applyMoon(d.game.cfg, !!pick.moon);
@@ -1275,7 +1276,7 @@ function frame(dt: number): void {
     }
     drawBackdrop(dt);
     try {
-      drawMenu(ctx, theme, view, menu, document.hasFocus() ? menuNote : 'Click the game first so it can hear your keyboard.', menuExtras());
+      drawMenu(ctx, theme, view, menu, document.hasFocus() ? menuNote : 'Click the game so it can hear your keys.', menuExtras());
     } catch (err) {
       // A drawing bug in one group shouldn't leave a dead screen (the open group is remembered,
       // so it would come back on every reload): go back to Play and carry on.

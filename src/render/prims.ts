@@ -273,7 +273,7 @@ function endBand(h: CanvasRenderingContext2D, cam: Camera, img: HTMLCanvasElemen
   }
 }
 
-const topCache = new Map<string, HTMLCanvasElement>();
+const topCache = new Map<string, { c: HTMLCanvasElement; x: number; y: number }>();
 /**
  * texturedTop, drawn 3x finer and scaled down smoothly, so thin lines in the
  * art (a table's painted border) survive where perspective squeezes them, at the
@@ -287,39 +287,58 @@ export function texturedTopFine(h: CanvasRenderingContext2D, cam: Camera, img: H
   const id = `${key}|${cw}x${chh}|${cam.focal.toFixed(3)},${cam.cx},${cam.cy}|${[cam.eye, cam.f, cam.r].map((v) => `${v.x.toFixed(4)},${v.y.toFixed(4)},${v.z.toFixed(4)}`).join('|')}`;
   let out = topCache.get(id);
   if (!out) {
+    // Only the table's own box is painted (with a margin of clear pixels, so the smoothing at its
+    // edges sees what it would in the whole view), starting on an even pixel so the 1.5x step lines up.
+    let ox = 0;
+    let oy = 0;
+    let ow = cw;
+    let oh = chh;
+    const corners = [0, L].flatMap((x) => [0, W].map((y) => project(cam, xf({ x, y, z: 0 }))));
+    if (corners.every((c) => c)) {
+      const xs = corners.map((c) => c!.x);
+      const ys = corners.map((c) => c!.y);
+      ox = Math.max(0, 2 * Math.floor((Math.min(...xs) - 4) / 2));
+      oy = Math.max(0, 2 * Math.floor((Math.min(...ys) - 4) / 2));
+      ow = Math.min(cw, Math.ceil(Math.max(...xs)) + 4) - ox;
+      oh = Math.min(chh, Math.ceil(Math.max(...ys)) + 4) - oy;
+    }
+    if (ow <= 0 || oh <= 0) return;
+    ow += ow % 2;
+    oh += oh % 2;
     const big = document.createElement('canvas');
-    big.width = cw * SS;
-    big.height = chh * SS;
+    big.width = ow * SS;
+    big.height = oh * SS;
     const bx = big.getContext('2d')!;
     bx.imageSmoothingEnabled = false;
-    const camSS = { ...cam, focal: cam.focal * SS, cx: cam.cx * SS, cy: cam.cy * SS };
+    const camSS = { ...cam, focal: cam.focal * SS, cx: (cam.cx - ox) * SS, cy: (cam.cy - oy) * SS };
     texturedTop(bx, camSS, img, L, W, xf, N * 2);
     // Each end's painted frame (the art's outer columns) is kept at least ~6 screen
     // pixels thick, so the far end shows its border like the near one does.
     for (const end of [0, 1] as const) endBand(bx, camSS, img, L, W, xf, end, 6 * SS);
     // Halve twice-ish in steps (3x -> 1.5x -> 1x) so the smoothing averages every art pixel.
     const mid = document.createElement('canvas');
-    mid.width = Math.round(cw * 1.5);
-    mid.height = Math.round(chh * 1.5);
+    mid.width = Math.round(ow * 1.5);
+    mid.height = Math.round(oh * 1.5);
     const mx = mid.getContext('2d')!;
     mx.imageSmoothingEnabled = true;
     mx.imageSmoothingQuality = 'high';
     mx.drawImage(big, 0, 0, mid.width, mid.height);
-    out = document.createElement('canvas');
-    out.width = cw;
-    out.height = chh;
-    const ox = out.getContext('2d')!;
-    ox.imageSmoothingEnabled = true;
-    ox.imageSmoothingQuality = 'high';
-    ox.drawImage(mid, 0, 0, cw, chh);
+    const c = document.createElement('canvas');
+    c.width = ow;
+    c.height = oh;
+    const cx = c.getContext('2d', { willReadFrequently: true })!;
+    cx.imageSmoothingEnabled = true;
+    cx.imageSmoothingQuality = 'high';
+    cx.drawImage(mid, 0, 0, ow, oh);
     // Back onto the art's own colors with hard edges: crisp pixels, not a blur.
-    snapToArt(ox, img);
+    snapToArt(cx, img);
+    out = { c, x: ox, y: oy };
     if (topCache.size > 40) topCache.delete(topCache.keys().next().value!);
     topCache.set(id, out);
   }
   h.save();
   h.setTransform(1, 0, 0, 1, 0, 0);
-  h.drawImage(out, 0, 0);
+  h.drawImage(out.c, out.x, out.y);
   h.restore();
 }
 

@@ -10,11 +10,11 @@ import { buildFormation } from '../core/formation';
 import type { Vec3 } from '../core/physics';
 import type { Theme } from '../theme';
 import { drawSideGame } from './sideGames';
-import { drawStyledCup } from './cups';
+import { cupLook, drawStyledCup } from './cups';
 import { BAR, BEAMS, BENCH, FIXTURES, FRIDGES, PILLARS, ROOM, ROW_Y, SOFFIT, STAGE, VENUE_ORDER, basementToWorld, tableToBasement, type Paint } from './basement';
 import { project, type Camera } from './camera';
 import { paintVignette, pixelize } from './palette';
-import { cylinder, disc, trashCan, floorSpecks, line, poly, shadeHex, stripe, textBitmap, texturedTopFine, xbox, type Xf } from './prims';
+import { cylinder, disc, IDENTITY, trashCan, floorSpecks, line, poly, shadeHex, stripe, textBitmap, texturedTopFine, xbox, type Xf } from './prims';
 
 /** Height where the black painted header band starts on the walls. */
 const HEADER_Z = 1.5;
@@ -146,8 +146,51 @@ export function backgroundDesign(spot: Venue, playSpot: Venue, design: TableDesi
 }
 
 /** One step of a cached room: a finished pixel-art layer, or something drawn fresh every frame (a side table and its player). */
-type RoomStep = HTMLCanvasElement | ((ctx: CanvasRenderingContext2D, now: number) => void);
+/** A painted picture cut down to its inked part, and where it goes in the view. */
+type Cut = { c: HTMLCanvasElement; x: number; y: number };
+type RoomStep = Cut | ((ctx: CanvasRenderingContext2D, now: number) => void);
 const roomCache = new Map<string, RoomStep[]>();
+
+/** A camera as a cache key (where it is, where it looks, its lens). */
+function camKey(cam: Camera): string {
+  return [cam.eye.x, cam.eye.y, cam.eye.z, cam.f.x, cam.f.y, cam.f.z, cam.focal, cam.cx, cam.cy].map((v) => v.toFixed(3)).join(',');
+}
+
+/**
+ * Cut a painted layer down to the box its pixels cover, copied onto a plain canvas: drawn every
+ * frame, a mostly empty full-view layer costs as much as a full one, and a canvas that is read back
+ * (as the pixel passes do) can be kept off the graphics card by the browser.
+ */
+function cutOut(src: HTMLCanvasElement): Cut | null {
+  const { width: w, height: h } = src;
+  if (!w || !h) return null;
+  const d = src.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, w, h).data;
+  let x0 = w;
+  let x1 = -1;
+  let y0 = -1;
+  let y1 = -1;
+  for (let y = 0; y < h; y++) {
+    const row = y * w * 4 + 3;
+    let a = -1;
+    let z = -1;
+    for (let x = 0; x < w; x++)
+      if (d[row + x * 4]) {
+        if (a < 0) a = x;
+        z = x;
+      }
+    if (a < 0) continue;
+    if (y0 < 0) y0 = y;
+    y1 = y;
+    x0 = Math.min(x0, a);
+    x1 = Math.max(x1, z);
+  }
+  if (y0 < 0) return null;
+  const c = document.createElement('canvas');
+  c.width = x1 - x0 + 1;
+  c.height = y1 - y0 + 1;
+  c.getContext('2d')!.drawImage(src, -x0, -y0);
+  return { c, x: x0, y: y0 };
+}
 
 /**
  * The basement around the table. The room never moves, so it is painted once per camera into
@@ -158,7 +201,9 @@ const roomCache = new Map<string, RoomStep[]>();
 export function drawBasement(b: CanvasRenderingContext2D, theme: Theme, cfg: GameConfig, cam: Camera, venue: Venue): void {
   const W = b.canvas.width;
   const H = b.canvas.height;
-  const key = `${venue}:${cfg.design}:${W}x${H}:${[cam.eye.x, cam.eye.y, cam.eye.z, cam.f.x, cam.f.y, cam.f.z].map((v) => v.toFixed(3)).join(',')}`;
+  // (The side tables' racks are painted in, in the cups' current look.)
+  const look = cupLook();
+  const key = `${venue}:${cfg.design}:${look.style}/${look.drink}:${W}x${H}:${camKey(cam)}`;
   let steps = roomCache.get(key);
   if (!steps) {
     steps = paintBasement(theme, cfg, cam, venue, W, H);
@@ -168,7 +213,7 @@ export function drawBasement(b: CanvasRenderingContext2D, theme: Theme, cfg: Gam
   const now = performance.now() / 1000;
   for (const s of steps) {
     if (typeof s === 'function') s(b, now);
-    else b.drawImage(s, 0, 0);
+    else b.drawImage(s.c, s.x, s.y);
   }
 }
 
@@ -186,7 +231,8 @@ function paintBasement(theme: Theme, cfg: GameConfig, cam: Camera, venue: Venue,
     // The room darkens toward the edges of the view (baked in, so it dithers with the rest).
     paintVignette(x);
     pixelize(x, { ink: true });
-    steps.push(x.canvas);
+    const cut = cutOut(x.canvas);
+    if (cut) steps.push(cut);
   };
   // `b` is the layer being painted; it moves on to a fresh one after each side table.
   let b = layer();
@@ -305,10 +351,12 @@ function paintBasement(theme: Theme, cfg: GameConfig, cam: Camera, venue: Venue,
       d: depth(t({ x: L / 2, y: W / 2, z: 0 })),
       draw: () => {
         finish(b);
-        steps.push((ctx, now) => {
-          drawSideGame(ctx, theme, cfg, cam, v, slot, place, now);
-          drawTableAt(ctx, theme, cfg, cam, v, place, true, bg);
-        });
+        steps.push((ctx, now) => drawSideGame(ctx, theme, cfg, cam, v, slot, place, now));
+        // The table itself (and its rack) never moves: painted once, over its players.
+        const t = layer();
+        drawTableAt(t, theme, cfg, cam, v, place, true, bg);
+        const cut = cutOut(t.canvas);
+        if (cut) steps.push(cut);
         b = layer();
       },
     });
@@ -659,6 +707,29 @@ function drawChair(b: CanvasRenderingContext2D, theme: Theme, cam: Camera, xf: X
  * its trash-can base, plywood edge, painted top and ski. Scenery tables
  * (not the one being played) also get a set of clear cups at each end.
  */
+const matchTables = new Map<string, Cut | null>();
+/**
+ * The match table (cans, sides, painted top, ski), painted once per camera and view size: it never
+ * moves, so each frame just places the picture.
+ */
+export function drawMatchTable(h: CanvasRenderingContext2D, theme: Theme, cfg: GameConfig, cam: Camera, venue: Venue, design: TableDesign): void {
+  const { width: W, height: H } = h.canvas;
+  const key = `${venue}:${design}:${W}x${H}:${cfg.table.length},${cfg.table.width},${cfg.physics.tableHeight}:${camKey(cam)}`;
+  let cut = matchTables.get(key);
+  if (cut === undefined) {
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const x = c.getContext('2d', { willReadFrequently: true })!;
+    x.imageSmoothingEnabled = false;
+    drawTableAt(x, theme, cfg, cam, venue, IDENTITY, false, design);
+    cut = cutOut(c);
+    if (matchTables.size >= 8) matchTables.delete(matchTables.keys().next().value!);
+    matchTables.set(key, cut);
+  }
+  if (cut) h.drawImage(cut.c, cut.x, cut.y);
+}
+
 export function drawTableAt(h: CanvasRenderingContext2D, theme: Theme, cfg: GameConfig, cam: Camera, venue: Venue, place: Xf, scenery: boolean, design: TableDesign = venue, sunk?: Set<string>): void {
   const V = DESIGNS[design];
   const T = theme.table;

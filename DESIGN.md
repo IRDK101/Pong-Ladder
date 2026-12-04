@@ -1809,3 +1809,42 @@ screen went from 13.7 / 31.6 ms to 11.1 / 20.5 ms. A phone went from
 numbers, so a rating reset after every match and other players never showed on
 the Rating board. Profiles now keep their rating, ranked wins and losses, and
 daily best (data/shared.ts profileFromDoc, tested).
+
+### 2.27 follow-up — Home screen bars, lighter frames
+
+**Home screen.** Get the app is now a slim pink bar in the left column, right
+under Career mode (it was a round badge by the title); the installed app leaves
+it out. The left column is stacked from measurements: the logo's inked
+lettering (measured when it is first drawn), Career mode, Get the app and the
+Collection card, with even gaps between them. The logo's lettering lines up
+with the bars' left edge, the keys legend spans the column exactly, and both
+columns keep the same margins from the screen edges. The menu's note (such as
+"Click the game so it can hear your keys") sits in the gap above the legend.
+
+**Lighter frames.** Same method as above (JavaScript work per frame, median /
+99th percentile, same machine, the 2.27 build against this one). Menu:
+7.4 / 13.2 ms to 3.2 / 6.3 ms. A 2v2 match: 8.2 / 16.1 ms to 3.8 / 7.0 ms.
+Split screen: 10.3 / 21.6 ms to 4.8 / 11.1 ms. A phone match: 4.5 / 8.9 ms to
+1.9 / 5.4 ms. With the processor slowed 4x to stand in for a mid-range phone, a
+phone match delivers about 1.45x as many frames and the phone menus about 1.6x.
+The changes:
+- *One scene buffer.* With the fine layer the same size as the room (the
+  usual case), the room, table and players are drawn straight into one buffer
+  in layer order, instead of into three that were cleared and flattened every
+  frame. The ball's floor shadow is drawn before the table so it still goes
+  under it. Checked against the layered version: within 2 colour levels.
+- *Static pieces are pictures.* The match table and each side table (with its
+  rack) never move, so each is painted once per camera and kept as an image cut
+  to its own box. The room's layers are cut to their boxes too, so mostly empty
+  full-view layers no longer cost a full copy each frame. Painting a table top
+  works only in the table's box (it used to supersample the whole view), which
+  makes starting a split-screen match quicker.
+- *Figures.* A kept pose is cut to the figure's box (about a quarter of the
+  box it is painted in), so the cache holds 320 poses within its pixel budget.
+  Big close-up players change size in steps of a few pixels (1-2% of their
+  height). Side-table swings use slightly coarser pose steps. Together these
+  cut figure redraws from about 70 to about 13 a second.
+- Floor rings are drawn as row runs (one call per stretch, not per pixel).
+- The menu's labels read a kept copy of the game settings instead of building
+  a full one several times a frame.
+- The game canvas is opaque, so the browser doesn't blend it with the page.

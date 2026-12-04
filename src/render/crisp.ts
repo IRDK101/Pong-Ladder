@@ -124,16 +124,25 @@ export function pixelRing(x: CanvasRenderingContext2D, cx: number, cy: number, r
   const y1 = Math.ceil(cy + ry + 1);
   const rin = Math.max(0, rx - band);
   const ryin = Math.max(0, ry - band * (ry / rx));
+  // Each row's pixels go down as runs (one call per stretch, not per pixel).
   for (let py = y0; py <= y1; py++) {
-    for (let px = x0; px <= x1; px++) {
-      const dx = px + 0.5 - cx;
-      const dy = py + 0.5 - cy;
-      const out = (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry);
-      if (out > 1) continue;
-      const inn = rin > 0 && ryin > 0 ? (dx * dx) / (rin * rin) + (dy * dy) / (ryin * ryin) : 2;
-      if (inn < 1) continue;
-      if (dashes && Math.floor(((Math.atan2(dy, dx) / (Math.PI * 2) + 1.0625) * dashes * 2) % (dashes * 2)) % 2) continue;
-      x.fillRect(px, py, 1, 1);
+    const dy = py + 0.5 - cy;
+    let run = -1;
+    for (let px = x0; px <= x1 + 1; px++) {
+      let on = false;
+      if (px <= x1) {
+        const dx = px + 0.5 - cx;
+        on =
+          (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) <= 1 &&
+          (rin > 0 && ryin > 0 ? (dx * dx) / (rin * rin) + (dy * dy) / (ryin * ryin) : 2) >= 1 &&
+          !(dashes && Math.floor(((Math.atan2(dy, dx) / (Math.PI * 2) + 1.0625) * dashes * 2) % (dashes * 2)) % 2);
+      }
+      if (on) {
+        if (run < 0) run = px;
+      } else if (run >= 0) {
+        x.fillRect(run, py, px - run, 1);
+        run = -1;
+      }
     }
   }
 }
@@ -154,14 +163,14 @@ export function pixelDither(x: CanvasRenderingContext2D, cx: number, cy: number,
 
 const figTmp: { c: HTMLCanvasElement | null } = { c: null };
 /** Finished figures by pose (see drawFigure's `key`): most frames a player holds the same pose, so this is drawn once. */
-const figCache = new Map<string, { c: HTMLCanvasElement; ox: number; oy: number }>();
+const figCache = new Map<string, { c: HTMLCanvasElement | null; ox: number; oy: number }>();
 /**
  * How many finished poses to keep: the players (each breathing, swinging, hopping) and the side
  * tables' rallies all cycle through a few each, and a smaller cache kept redrawing them.
  */
-const FIG_CACHE_MAX = 128;
-/** And at most this many pixels across them all (about 12 MB): big close-up figures count for more. */
-const FIG_CACHE_AREA = 3_000_000;
+const FIG_CACHE_MAX = 320;
+/** And at most this many pixels across them all (about 16 MB): big close-up figures count for more. */
+const FIG_CACHE_AREA = 4_000_000;
 let figArea = 0;
 const ids = new WeakMap<object, number>();
 let nextId = 1;
@@ -185,29 +194,14 @@ export function drawFigure(into: CanvasRenderingContext2D, fx: number, fy: numbe
     // Most recently used to the back (the oldest is dropped first).
     figCache.delete(key!);
     figCache.set(key!, hit);
-    into.drawImage(hit.c, Math.round(fx) - hit.ox, Math.round(fy) - hit.oy);
+    if (hit.c) into.drawImage(hit.c, Math.round(fx) - hit.ox, Math.round(fy) - hit.oy);
     return;
   }
   const w = Math.max(1, Math.ceil(left + right) + 2);
   const h = Math.max(1, Math.ceil(up + down) + 2);
-  // A cached pose gets its own canvas (the oldest one's, once the cache is full); otherwise the scratch one.
-  let c: HTMLCanvasElement | null = figTmp.c;
-  if (key) {
-    c = null;
-    // Drop the least recently used until there's room (reusing the last canvas dropped).
-    while (figCache.size && (figCache.size >= FIG_CACHE_MAX || figArea + w * h > FIG_CACHE_AREA)) {
-      const [oldKey, old] = figCache.entries().next().value!;
-      figCache.delete(oldKey);
-      figArea -= old.c.width * old.c.height;
-      c = old.c;
-    }
-    c ??= document.createElement('canvas');
-  }
-  if (!c) c = figTmp.c = document.createElement('canvas');
-  if (key) {
-    c.width = w;
-    c.height = h;
-  } else if (c.width < w || c.height < h) {
+  // Painted and finished on the scratch canvas (read back, so kept off the graphics card).
+  const c = (figTmp.c ??= document.createElement('canvas'));
+  if (c.width < w || c.height < h) {
     c.width = Math.max(c.width, w);
     c.height = Math.max(c.height, h);
   }
@@ -221,25 +215,45 @@ export function drawFigure(into: CanvasRenderingContext2D, fx: number, fy: numbe
   x.translate(ox, oy);
   draw(x);
   x.restore();
-  finishFigure(x, w, h, ink);
-  if (key) {
-    figCache.set(key, { c, ox, oy });
-    figArea += w * h;
-  }
-  into.drawImage(c, 0, 0, w, h, Math.round(fx) - ox, Math.round(fy) - oy, w, h);
-}
-
-/** Hard edges, a lit side (left) and a shaded side (right), and an ink outline, on a figure drawn over transparency. */
-export function finishFigure(x: CanvasRenderingContext2D, w: number, h: number, ink: readonly number[] = INK): void {
   const img = x.getImageData(0, 0, w, h);
   const box = finishPixels(img.data, w, h, ink);
-  // Only the part that changed goes back (most of a figure's box is empty air).
-  if (box) x.putImageData(img, 0, 0, box.x, box.y, box.w, box.h);
+  if (!key) {
+    // Only the part that changed goes back (most of a figure's box is empty air).
+    if (!box) return;
+    x.putImageData(img, 0, 0, box.x, box.y, box.w, box.h);
+    into.drawImage(c, box.x, box.y, box.w, box.h, Math.round(fx) - ox + box.x, Math.round(fy) - oy + box.y, box.w, box.h);
+    return;
+  }
+  // A kept pose holds just the figure (cut to its box): a quarter or so of the box it was painted in,
+  // so many more fit in the cache, and a plain canvas the browser can keep on the graphics card.
+  const area = box ? box.w * box.h : 0;
+  let kc: HTMLCanvasElement | null = null;
+  // Drop the least recently used until there's room (reusing the last canvas dropped).
+  while (figCache.size && (figCache.size >= FIG_CACHE_MAX || figArea + area > FIG_CACHE_AREA)) {
+    const [oldKey, old] = figCache.entries().next().value!;
+    figCache.delete(oldKey);
+    if (old.c) {
+      figArea -= old.c.width * old.c.height;
+      kc = old.c;
+    }
+  }
+  if (!box) {
+    figCache.set(key, { c: null, ox: 0, oy: 0 });
+    return;
+  }
+  kc ??= document.createElement('canvas');
+  kc.width = box.w;
+  kc.height = box.h;
+  kc.getContext('2d')!.putImageData(img, -box.x, -box.y, box.x, box.y, box.w, box.h);
+  figCache.set(key, { c: kc, ox: ox - box.x, oy: oy - box.y });
+  figArea += area;
+  into.drawImage(kc, Math.round(fx) - ox + box.x, Math.round(fy) - oy + box.y);
 }
 
 let mask = new Uint8Array(0);
 /**
- * finishFigure's pixel work on RGBA data (`d`, `w` × `h`), in place. Returns the box it changed
+ * The figure finish (hard edges, a lit side (left) and a shaded side (right), and an ink outline)
+ * on RGBA data (`d`, `w` × `h`), in place. Returns the box it changed
  * (null when the layer was empty).
  */
 export function finishPixels(d: Uint8ClampedArray, w: number, h: number, ink: readonly number[] = INK): { x: number; y: number; w: number; h: number } | null {

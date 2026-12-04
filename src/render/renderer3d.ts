@@ -25,8 +25,8 @@ import { colorAssist, reducedMotion } from '../access';
 import { bodyMood } from './mood';
 import { addPlayerBox, alphaOverPlayers, belowHud, clearPlayerBoxes, hitsHud, noteSpan } from './overlap';
 import { drawMoon } from './moon3d';
-import { drawBasement, drawTableAt } from './basement3d';
-import { disc, IDENTITY, ring, screenEllipse } from './prims';
+import { drawBasement, drawMatchTable } from './basement3d';
+import { disc, ring, screenEllipse } from './prims';
 import { crispLayer, drawFigure, idOf, pixelDither, pixelRing } from './crisp';
 import { SPIN_LABELS } from '../game/shot';
 import type { View } from './renderer';
@@ -314,24 +314,30 @@ export function renderGame3D(ctx: CanvasRenderingContext2D, theme: Theme, v: Vie
   recordTrail(game);
   // The side tables pick characters other than the ones in this match.
   setSideBusy(game.shownPlayers().map((p) => game.participant(p).name));
-  ctx.fillStyle = theme.room.divider;
-  ctx.fillRect(0, 0, v.width, v.height);
+  // The divider colour shows only where no view covers the canvas (split screen's gap, the touch columns).
+  if (vps.length > 1 || vps[0].x > 0 || vps[0].w < v.width || vps[0].h < v.height) {
+    ctx.fillStyle = theme.room.divider;
+    ctx.fillRect(0, 0, v.width, v.height);
+  }
+  const prep = (c: HTMLCanvasElement) => {
+    const x = c.getContext('2d')!;
+    x.imageSmoothingEnabled = false;
+    x.clearRect(0, 0, c.width, c.height);
+    return x;
+  };
   for (const vp of vps) {
-    const layers = [vp.buf, vp.hi, vp.front].map((c) => {
-      const x = c.getContext('2d')!;
-      x.imageSmoothingEnabled = false;
-      x.clearRect(0, 0, c.width, c.height);
-      return x;
-    });
-    drawScene(layers[0], layers[1], layers[2], theme, game, vp, labels);
     ctx.imageSmoothingEnabled = false;
-    // Flatten the layers at low resolution when they match (the usual case), so the
-    // full-screen upscale happens once a frame instead of three times.
+    // The usual case: the fine layer is the same size as the room, so the whole scene is drawn
+    // straight into one buffer in layer order (no extra layers to clear and flatten each frame).
     if (vp.hi.width === vp.buf.width && vp.hi.height === vp.buf.height) {
-      layers[0].drawImage(vp.hi, 0, 0);
-      layers[0].drawImage(vp.front, 0, 0);
+      const x = prep(vp.buf);
+      drawScene(x, x, x, theme, game, vp, labels);
       ctx.drawImage(vp.buf, vp.x, vp.y, vp.w, vp.h);
-    } else for (const c of [vp.buf, vp.hi, vp.front]) ctx.drawImage(c, vp.x, vp.y, vp.w, vp.h);
+    } else {
+      const layers = [vp.buf, vp.hi, vp.front].map(prep);
+      drawScene(layers[0], layers[1], layers[2], theme, game, vp, labels);
+      for (const c of [vp.buf, vp.hi, vp.front]) ctx.drawImage(c, vp.x, vp.y, vp.w, vp.h);
+    }
     // (The vignette is baked into the room's pixel art: basement3d.ts, moon3d.ts.)
     if (labels) drawLabels(ctx, theme, game, vp);
   }
@@ -417,9 +423,22 @@ function drawScene(b: CanvasRenderingContext2D, h: CanvasRenderingContext2D, f: 
   const hidden = game.ball.status !== 'sunk' && behindTableTop(cam, cfg, bs);
   if (hidden) drawBall(b, theme, cfg, cam, bs, game.ball.vel, game.ball.fx, out);
 
+  // Ground shadow of the ball: on the floor it goes in with the room, before the table (which can
+  // hide it); on the table top it goes on the table, further down.
+  const ball = game.ball;
+  let tableShadow: (() => void) | null = null;
+  if (ball.status !== 'sunk') {
+    const bp = game.ballShown();
+    const onTop = ball.onTable(bp.x, bp.y) && bp.z >= 0;
+    const surf = onTop ? 0.002 : floorZ + 0.002;
+    const shadow = () => disc(onTop ? h : b, onTop ? vp.camHi : cam, { x: bp.x, y: bp.y, z: surf }, cfg.physics.ballRadius * (1 + Math.max(0, bp.z - surf) * 0.4), theme.colors.shadow, 12);
+    if (onTop) tableShadow = shadow;
+    else shadow();
+  }
+
   // --- Fine layer: the table, the ski, then cups and the ball.
   const ch = vp.camHi;
-  drawTableAt(h, theme, cfg, ch, cfg.venue, IDENTITY, false, cfg.design);
+  drawMatchTable(h, theme, cfg, ch, cfg.venue, cfg.design);
 
   // Cool wash from the fluorescent tubes over the middle of the table.
   const pool = project(ch, { x: L / 2, y: W / 2, z: 0 });
@@ -431,14 +450,7 @@ function drawScene(b: CanvasRenderingContext2D, h: CanvasRenderingContext2D, f: 
     h.fillRect(0, 0, vp.hi.width, vp.hi.height);
   }
 
-  // Ground shadow of the ball (on the table or the floor).
-  const ball = game.ball;
-  if (ball.status !== 'sunk') {
-    const bp = game.ballShown();
-    const onTop = ball.onTable(bp.x, bp.y) && bp.z >= 0;
-    const surf = onTop ? 0.002 : floorZ + 0.002;
-    disc(onTop ? h : b, onTop ? ch : cam, { x: bp.x, y: bp.y, z: surf }, cfg.physics.ballRadius * (1 + Math.max(0, bp.z - surf) * 0.4), theme.colors.shadow, 12);
-  }
+  tableShadow?.();
 
   // Aim: a path preview and a landing marker for each team that is about to hit.
   const st = game.engine.peek();
@@ -504,8 +516,12 @@ function drawPerson(b: CanvasRenderingContext2D, theme: Theme, game: Game, cam: 
   const base = project(cam, feet);
   const head = project(cam, { ...feet, z: feet.z + PERSON_HEIGHT });
   if (!base || !head) return;
-  const hgt = base.y - head.y;
-  if (hgt <= 0) return;
+  // Big close-up figures change size in steps of a few pixels (1-2% of their height, which doesn't
+  // show) rather than one, so a player shuffling about reuses finished poses (crisp.ts drawFigure).
+  const h0 = base.y - head.y;
+  if (h0 <= 0) return;
+  const hStep = Math.max(1, Math.round(h0 / 70));
+  const hgt = hStep > 1 ? Math.round(h0 / hStep) * hStep : h0;
   const teamCol = p.team === 'A' ? theme.colors.teamA : theme.colors.teamB;
   disc(b, cam, { ...feet, z: feet.z + 0.002 }, 0.24, theme.room.personShadow, 16);
   // Floor ring in pixels: the team color with an ink rim; gold, thicker and with a second ring that

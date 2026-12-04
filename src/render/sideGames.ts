@@ -134,7 +134,7 @@ export function drawSideGame(b: CanvasRenderingContext2D, theme: Theme, cfg: Gam
   const h0 = project(cam, { ...place(feetAt), z: place(feetAt).z + PERSON_HEIGHT });
   // Pose steps of about a pixel at this size (finer ones look the same and only defeat the figure
   // cache in crisp.ts drawFigure, which then redraws them every frame).
-  const k = b0 && h0 ? Math.max(4, Math.min(24, Math.round((b0.y - h0.y) * 0.09))) : 24;
+  const k = b0 && h0 ? Math.max(4, Math.min(16, Math.round((b0.y - h0.y) * 0.07))) : 16;
   const pose = { ...p0, crouch: q(p0.crouch, k), lunge: q(p0.lunge, k), stretch: q(p0.stretch, k), hop: q(p0.hop, k), shift };
   const feetLocal = { x: farHigh ? L + 0.45 : -0.45, y: W / 2 + pose.shift * (farHigh ? 1 : -1), z: floorZ };
   const wf = place(feetLocal);

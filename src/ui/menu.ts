@@ -188,7 +188,6 @@ export interface MenuRow {
 // drop-down groups (Match, House rules, Play, More), one open at a time.
 // Phones on their side get a shorter design; tall screens stack everything.
 
-const LX = 56;
 const PX = 28;
 const PW = 504;
 const SH = 436;
@@ -221,51 +220,79 @@ const isGroup = (id: RowId): id is GroupId => (GROUP_IDS as RowId[]).includes(id
 /** Row heights (design pixels). */
 const ROW_H: Partial<Record<RowId, number>> = { cNext: 48, cLadder: 36, cPlayer: 36, players: 30, cpu: 30, playingAs: 46, table: 46, speed: 46, rules: 42, quick: 44, daily: 44, draft: 44, online: 44, characters: 28, account: 28, leaderboard: 28, help: 28, settings: 28, install: 28, mobile: 30 };
 
+/** Each Mode choice's player mode (see Menu.modeNow). */
+const MODE_OF = new Map<number, GameConfig['players']['mode']>();
+
 /** The open group, shared by the layout (one menu per page). */
 let openGroup: GroupId | null = 'gPlay';
 
-/** Whether the Get the app card is on the home screen (set from the menu each frame). */
+/** Whether the Get the app bar is on the home screen (set from the menu each frame). */
 let appCardShown = false;
-/** The big title is 96×50 art (bigLogo) drawn at a whole-number scale. */
-const LOGO_H = 50;
+/** Whether the phone layout keeps a line under the left column for the menu's note (set each frame). */
+let noteLineShown = false;
+/**
+ * The inked part of the title art (logo pixels, inclusive), measured when the logo is first drawn:
+ * the lettering's font differs between devices, and the layout lines up the ink, not the canvas.
+ * (An estimate until then.)
+ */
+let logoInk = { x0: 1, y0: 3, x1: 90, y1: 46 };
 
 /**
- * The left side on landscape screens: the title (with the career subtitle under it), the career
- * switch and the Collection card, spread evenly down the same column height as the groups on the
- * right, so both sides line up. Tall screens stack the three at the top instead.
+ * The two columns on landscape screens, with the same margin on the left and the right, and the
+ * same top and bottom: the title and its bars on the left, the groups on the right.
  */
-function leftStack(kind: MenuKind, car: boolean, app = appCardShown): { title: Box; scale: number; toggle: Box; collection: Box; app: Box; note: Box } {
-  if (kind === 'portrait') {
-    return { title: { x: PX, y: car ? 14 : 24, w: PW, h: 200 }, scale: 4, toggle: { x: PX + 16, y: 262, w: PW - 32, h: 44 }, collection: { x: PX + 16, y: 326, w: PW - 32, h: 38 }, app: { x: PX + PW - 92 - 10, y: (car ? 14 : 24) + 14, w: 92, h: 92 }, note: { x: PX, y: 975, w: PW, h: 20 } };
-  }
+const COLUMNS = {
+  wide: { left: { x: 20, w: 508 }, right: { x: 548, w: 563 }, top: 10, bottom: 650 },
+  short: { left: { x: 20, w: 506 }, right: { x: 546, w: 565 }, top: 6, bottom: 430 },
+} as const;
+/** The keys legend under the left column on wide screens (design pixels). */
+const LEGEND_H = 26;
+
+/**
+ * The left side: the title (with the career subtitle under it), then the Career mode bar, the Get the
+ * app bar and the Collection card, all spaced evenly. On landscape screens the stack runs from the
+ * top of the groups on the right to their bottom (wide screens end it with the keys legend), so both
+ * columns line up; on tall screens it runs from the top of the screen down to the groups.
+ */
+function leftStack(kind: MenuKind, car: boolean, app = appCardShown, noteLine = noteLineShown): { title: Box; scale: number; ink: Box; toggle: Box; collection: Box; app: Box; note: Box; legend: Box } {
+  const portrait = kind === 'portrait';
   const short = kind === 'short';
-  const col = short ? { top: 6, bottom: 432 } : { top: 10, bottom: 652 };
-  const x = short ? 34 : 36;
-  const w = short ? 506 : 504;
-  const scale = 5;
-  const titleH = LOGO_H * scale + (car ? (short ? 34 : 44) : 0);
-  const toggleH = short ? 40 : 70;
-  const collH = short ? 38 : 104;
-  // (The Get the app badge is a circle beside the title, not part of this stack.)
-  const appH = 0;
-  // A line under the stack for the menu's note (a welcome, the XP from the last match), so it never
-  // lands on the Collection card. (Wide screens show it above the keys legend instead.)
-  const noteH = short ? 16 : 0;
-  const gaps = 2;
-  // A close-knit block (gaps kept small), centered on the same height as the groups on the right.
-  const free = col.bottom - col.top - titleH - toggleH - collH - appH - noteH;
-  const gap = Math.max(8, Math.min(short ? 14 : 26, free / (gaps + 2)));
-  let y = col.top + (free - gap * gaps) / 2;
-  const title = { x, y, w, h: titleH };
-  y += titleH + gap;
-  const toggle = { x, y, w, h: toggleH };
-  y += toggleH + gap;
-  const collection = { x, y, w, h: collH };
-  y += collH + gap;
-  // The Get the app badge: a circle in the empty space right of "PONG", on the title's first line.
-  const d = short ? 70 : 92;
-  void app;
-  return { title, scale, toggle, collection, app: { x: x + w - d - (short ? 6 : 10), y: title.y + (short ? 8 : 14), w: d, h: d }, note: { x, y: y - gap + 4, w, h: noteH || 20 } };
+  const scale = portrait ? 4 : 5;
+  const inkW = (logoInk.x1 - logoInk.x0 + 1) * scale;
+  const inkH = (logoInk.y1 - logoInk.y0 + 1) * scale;
+  // Career mode puts "ROAD TO MASTERS" under the title.
+  const titleH = inkH + (car ? (short || portrait ? 34 : 44) : 0);
+  const toggleH = portrait ? 44 : short ? 40 : 70;
+  const appH = !app ? 0 : portrait ? 38 : short ? 34 : 52;
+  const collH = portrait ? 38 : short ? 38 : 104;
+  // (Tall screens: as wide as the groups under them.)
+  const x = portrait ? PX : COLUMNS[kind].left.x;
+  const w = portrait ? PW : COLUMNS[kind].left.w;
+  // From the top to the bottom of the stack (tall screens: to the groups, which start at 432).
+  const top = portrait ? 0 : COLUMNS[kind].top;
+  const bottom = portrait ? 432 : COLUMNS[kind].bottom - (short && noteLine ? 18 : 0) - (kind === 'wide' ? LEGEND_H : 0);
+  const heights = [titleH, toggleH, ...(app ? [appH] : []), collH];
+  const used = heights.reduce((a, b) => a + b, 0);
+  // The same gap between every pair (and, on tall screens, above the title and before the groups).
+  // Landscape: the title's ink touches the top; the last card (or the legend) touches the bottom.
+  const gaps = portrait ? heights.length + 1 : kind === 'wide' ? heights.length : heights.length - 1;
+  const most = portrait ? 40 : short ? 32 : 46;
+  const gap = Math.max(6, Math.min(most, (bottom - top - used) / gaps));
+  // Any room the largest gap can't take splits evenly above and below the stack.
+  const spare = Math.max(0, bottom - top - used - gap * gaps);
+  let y = top + spare / 2 + (portrait ? gap : 0);
+  const at = (h: number) => {
+    const b = { x, y: Math.round(y), w, h };
+    y += h + gap;
+    return b;
+  };
+  const title = at(titleH);
+  const toggle = at(toggleH);
+  const appBox = app ? at(appH) : { x, y: toggle.y, w, h: 0 };
+  const collection = at(collH);
+  const legend = { x, y: Math.round(y), w, h: LEGEND_H };
+  const note = short ? { x, y: collection.y + collH + 4, w, h: 14 } : portrait ? { x: PX, y: 975, w: PW, h: 20 } : { x, y: Math.round(collection.y + collH + gap / 2 - 10), w, h: 20 };
+  return { title, scale, ink: { x, y: title.y, w: inkW, h: inkH }, toggle, collection, app: appBox, note, legend };
 }
 
 /** Where everything sits for a layout, with `open` expanded. Rows of closed groups have no box. */
@@ -273,7 +300,7 @@ function layoutFor(kind: MenuKind, open: GroupId | null): Partial<Record<RowId, 
   const out: Partial<Record<RowId, Box>> = {};
   // The groups fill their column top to bottom: tall headings, bigger rows, and whatever room is
   // left shared out evenly between the groups.
-  const col = kind === 'portrait' ? { x: PX, w: PW, top: 432, bottom: 975 } : kind === 'short' ? { x: 556, w: 562, top: 6, bottom: 430 } : { x: 548, w: 568, top: 8, bottom: 650 };
+  const col = kind === 'portrait' ? { x: PX, w: PW, top: 432, bottom: 975 } : { ...COLUMNS[kind].right, top: COLUMNS[kind].top, bottom: COLUMNS[kind].bottom };
   // Career mode adds the gold subtitle under the title, so the left block sits a little higher then.
   const car = GROUPS === CAREER_GROUPS;
   const left = leftStack(kind, car);
@@ -662,13 +689,12 @@ export class Menu {
     if (this.career) all.find((r) => r.id === 'collection')!.action = 'careerPlayer';
     // On screen: the Collection card, then each group's heading, with the open group's rows under it.
     const byId = new Map(all.map((r) => [r.id, r]));
-    const out: MenuRow[] = [byId.get('careerToggle')!, byId.get('collection')!];
-    // The Get the app card under the Collection card (not shown inside the installed app).
+    // The Get the app bar sits between the career switch and the Collection card (not in the installed app).
     appCardShown = !!this.appVisible?.();
-    if (appCardShown) out.push(byId.get('install')!);
+    const out: MenuRow[] = [byId.get('careerToggle')!, ...(appCardShown ? [byId.get('install')!] : []), byId.get('collection')!];
     for (const g of GROUPS) {
       out.push({ id: g.id, label: g.title, header: true, open: openGroup === g.id, value: this.groupSummary(g.id) });
-      if (openGroup === g.id) for (const id of g.ids) out.push(byId.get(id)!);
+      if (openGroup === g.id) for (const id of g.ids) if (byId.has(id)) out.push(byId.get(id)!);
     }
     return out;
   }
@@ -842,9 +868,15 @@ export class Menu {
   }
 
   private modeNow(): GameConfig['players']['mode'] {
-    const cfg = makeConfig();
-    CHOICES[0].values[this.picks[0]].apply(cfg);
-    return cfg.players.mode;
+    // (Asked several times a frame: worked out once per choice.)
+    const k = this.picks[0];
+    let m = MODE_OF.get(k);
+    if (!m) {
+      const cfg = makeConfig();
+      CHOICES[0].values[k].apply(cfg);
+      MODE_OF.set(k, (m = cfg.players.mode));
+    }
+    return m;
   }
 
   /**
@@ -1047,6 +1079,17 @@ export class Menu {
     return null;
   }
 
+  private peeked: { key: string; base: GameConfig; cfg: GameConfig } | null = null;
+  /**
+   * The game the menu is set to, for reading only (labels, the backdrop's table): kept between calls
+   * while the picks stay the same, instead of built afresh several times a frame. Don't change it.
+   */
+  peekConfig(base: GameConfig): Readonly<GameConfig> {
+    const key = `${CHOICES.map((_, i) => this.pickOf(i)).join(',')}|${this.mySide}|${Object.values(this.control).join(',')}`;
+    if (!this.peeked || this.peeked.key !== key || this.peeked.base !== base) this.peeked = { key, base, cfg: this.config(base) };
+    return this.peeked.cfg;
+  }
+
   config(base: GameConfig = makeConfig()): GameConfig {
     const cfg = structuredClone(base);
     CHOICES.forEach((c, i) => c.values[this.pickOf(i)].apply(cfg));
@@ -1109,12 +1152,28 @@ function bigLogo(theme: Theme): HTMLCanvasElement {
   word('PONG', 1, 0, 'bold 25px monospace', m.logo);
   const zw = word('\u0396', 1, 28, 'bold 19px serif', m.accent);
   word('IMULATOR', 1 + Math.ceil(zw) + 1, 31, 'bold 15px monospace', m.logo);
+  // Where the lettering actually landed (fonts differ between devices): the layout lines this up.
+  const d = x.getImageData(0, 0, c.width, c.height).data;
+  let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+  for (let py = 0; py < c.height; py++)
+    for (let px = 0; px < c.width; px++)
+      if (d[(py * c.width + px) * 4 + 3] > 40) {
+        if (px < x0) x0 = px;
+        if (px > x1) x1 = px;
+        if (py < y0) y0 = py;
+        if (py > y1) y1 = py;
+      }
+  if (x1 >= 0) logoInk = { x0, y0, x1, y1 };
   logoCache = c;
   return c;
 }
 
+/** A key cap's width (without the space after it). */
+function keyCapW(label: string): number {
+  return Math.max(26, pixelTypeWidth(label, 1) + 16);
+}
 function keyCap(ctx: CanvasRenderingContext2D, theme: Theme, x: number, y: number, label: string): number {
-  const w = Math.max(26, pixelTypeWidth(label, 1) + 16);
+  const w = keyCapW(label);
   panel(ctx, theme, x, y - 2, w, 26, theme.colors.uiEdge, theme.menu.key);
   pxText(ctx, label, x + w / 2 + 1, y + 10, 1, INK.cream, 'center');
   return w + 5;
@@ -1257,20 +1316,24 @@ function crate(ctx: CanvasRenderingContext2D, theme: Theme, x: number, y: number
 function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, note: string, ex: MenuExtras, kind: MenuKind): void {
   const portrait = kind === 'portrait';
   const short = kind === 'short';
+  // (The logo first: measuring its lettering settles where everything on the left goes.)
+  const lg = bigLogo(theme);
+  noteLineShown = short && !!note;
   const RR = layoutFor(kind, menu.open) as Record<RowId, Box>;
   const c = theme.colors;
   const m = theme.menu;
 
-  // The title, big: "PONG" over "ZIMULATOR", filling the left side (the top on tall screens).
+  // The title, big: "PONG" over "ZIMULATOR", its lettering lined up with the bars under it.
   ctx.imageSmoothingEnabled = false;
-  const lg = bigLogo(theme);
   const nowT = performance.now();
   const le = menu.enterAmount(nowT, 0);
   const car = menu.career;
   const left = leftStack(kind, car);
   const ls = left.scale;
-  const lx = left.title.x + Math.round((left.title.w - lg.width * ls) / 2);
-  const ly = portrait ? left.title.y + Math.round((left.title.h - lg.height * ls) / 2) : Math.round(left.title.y);
+  // Tall screens center the title; landscape ones line its left edge up with the bars.
+  const lx = portrait ? left.title.x + Math.round((left.title.w - left.ink.w) / 2) - logoInk.x0 * ls : left.title.x - logoInk.x0 * ls;
+  const ly = left.title.y - logoInk.y0 * ls;
+  const ink = { x: lx + logoInk.x0 * ls, y: left.title.y, w: left.ink.w, h: left.ink.h };
   ctx.save();
   ctx.globalAlpha = le;
   ctx.drawImage(lg, lx, ly - (1 - le) * 20, lg.width * ls, lg.height * ls);
@@ -1279,8 +1342,8 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
   const sweep = (nowT % 5200) / 900;
   if (sweep < 1 && le >= 1 && !reducedMotion()) ctx.drawImage(logoShine(lg, sweep), lx, ly, lg.width * ls, lg.height * ls);
   // Career mode: "ROAD TO MASTERS" under the title, in bright gold.
-  const sw = lg.width * ls;
-  const titleBottom = ly + lg.height * ls;
+  const sw = ink.w;
+  const titleBottom = ink.y + ink.h;
   if (car && le > 0) {
     ctx.save();
     ctx.globalAlpha = le;
@@ -1289,9 +1352,9 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
     const rs = short || portrait ? 3 : 4;
     ctx.save();
     ctx.globalAlpha *= 0.25 + 0.3 * pulse;
-    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) drawPixelType(ctx, 'ROAD TO MASTERS', lx + sw / 2 + dx * rs, titleBottom + 20 + dy * rs, rs, { top: '#ffb000', bottom: '#ffb000', outline: '#ffb000', shadow: null }, 'center');
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) drawPixelType(ctx, 'ROAD TO MASTERS', ink.x + sw / 2 + dx * rs, titleBottom + (rs === 4 ? 24 : 18) + dy * rs, rs, { top: '#ffb000', bottom: '#ffb000', outline: '#ffb000', shadow: null }, 'center');
     ctx.restore();
-    drawPixelType(ctx, 'ROAD TO MASTERS', lx + sw / 2, titleBottom + 20, short || portrait ? 3 : 4, { top: '#fff6c8', bottom: '#ffb000', outline: c.ink, shadow: 'rgba(0,0,0,0.6)' }, 'center');
+    drawPixelType(ctx, 'ROAD TO MASTERS', ink.x + sw / 2, titleBottom + (short || portrait ? 18 : 24), short || portrait ? 3 : 4, { top: '#fff6c8', bottom: '#ffb000', outline: c.ink, shadow: 'rgba(0,0,0,0.6)' }, 'center');
     ctx.restore();
   }
   // Twinkling pixel sparkles round the title, one after another.
@@ -1310,8 +1373,8 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
       const t = ((nowT / 1000 + k * 0.9) % 5.4) / 0.9;
       if (t > 1) return;
       const a = Math.sin(t * Math.PI);
-      const px = Math.round(lx + fx * sw);
-      const py = Math.round(ly + fy * lg.height * ls);
+      const px = Math.round(ink.x + fx * sw);
+      const py = Math.round(ink.y + fy * ink.h);
       const u = Math.max(2, Math.round(ls / 2));
       ctx.globalAlpha = le * a;
       ctx.fillStyle = k % 2 ? '#fff6d6' : cols[k % 4];
@@ -1550,75 +1613,44 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
   }
 
   /**
-   * Get the app: a round badge beside the title. A chunky pixel disc in hot pink with an ink rim
-   * and a lit top, a pixel phone and APP under it; it breathes gently (a slow glow and a soft ring
-   * that ripples out every few seconds) rather than flashing.
+   * Get the app: a slim bar under the career switch, in the same style, in hot pink with a pixel
+   * phone. Its stripe breathes gently, so it's noticed without flashing (still with reduced motion).
+   * Its text starts where the career bar's does, so the two read as a pair.
    */
   function drawAppCard(r: Box, on: boolean): void {
-    const t = performance.now();
-    const cx = r.x + r.w / 2;
-    const cy = r.y + r.h / 2;
-    const R = r.w / 2;
-    const u = R > 40 ? 4 : 3;
+    const short = kind !== 'wide';
     const col = '#ff5fb8';
-    const breathe = 0.5 + 0.5 * Math.sin(t / 700);
-    /** A disc in chunky pixels (rows of u-sized blocks). */
-    const disc = (rad: number, fill: string) => {
-      ctx.fillStyle = fill;
-      for (let y = -rad; y < rad; y += u) {
-        const yy = y + u / 2;
-        const half = Math.floor(Math.sqrt(Math.max(0, rad * rad - yy * yy)) / u) * u;
-        if (half > 0) ctx.fillRect(Math.round(cx - half), Math.round(cy + y), half * 2, u);
-      }
-    };
-    // A soft ripple ring every 3 s.
-    const rip = (t % 3000) / 3000;
-    if (rip < 0.6) {
-      ctx.save();
-      ctx.globalAlpha *= (1 - rip / 0.6) * 0.5;
-      // A ring of chunky pixels: block outlines of the disc at this radius.
-      const rr = R + 4 + rip * 30;
-      ctx.fillStyle = col;
-      for (let y = -rr; y < rr; y += u) {
-        const yy = y + u / 2;
-        const half = Math.floor(Math.sqrt(Math.max(0, rr * rr - yy * yy)) / u) * u;
-        const inner = Math.floor(Math.sqrt(Math.max(0, (rr - u) * (rr - u) - yy * yy)) / u) * u;
-        const wdt = Math.max(u, half - inner);
-        ctx.fillRect(Math.round(cx - half), Math.round(cy + y), wdt, u);
-        ctx.fillRect(Math.round(cx + half - wdt), Math.round(cy + y), wdt, u);
-      }
-      ctx.restore();
-    }
-    // The glow: two see-through pixel rings round the disc, breathing.
-    disc(R + u * 2, hexA(col, 0.12 + 0.15 * breathe));
-    disc(R + u, hexA(col, 0.2 + 0.2 * breathe));
-    disc(R, c.ink);
-    disc(R - u, on ? '#ffd0ea' : col);
-    // Lit top, deeper bottom.
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(r.x, r.y, r.w, r.h * 0.42);
-    ctx.clip();
-    disc(R - u * 2, on ? '#fff0f8' : '#ff8fcc');
-    ctx.restore();
-    ctx.fillStyle = 'rgba(255,255,255,0.55)';
-    ctx.fillRect(Math.round(cx - R * 0.45), Math.round(cy - R * 0.7), u * 2, u);
-    ctx.fillRect(Math.round(cx - R * 0.6), Math.round(cy - R * 0.55), u, u);
-    // A pixel phone with a teal screen, and APP under it.
-    const pu = Math.max(2, Math.round(R / 15));
-    const pw = 7 * pu;
-    const ph = 11 * pu;
-    const px = Math.round(cx - pw / 2);
-    const py = Math.round(cy - ph / 2 - R * 0.16);
+    const breathe = reducedMotion() ? 0.4 : 0.5 + 0.5 * Math.sin(performance.now() / 700);
+    pixelFrame(ctx, r.x, r.y, r.w, r.h, { edge: on ? '#ffd0ea' : col, fill: on ? hexA(col, 0.32) : 'rgba(18, 14, 8, 0.92)', accent: col, ink: c.ink });
+    ctx.fillStyle = col;
+    ctx.fillRect(r.x + 4, r.y + 4, 6, r.h - 8);
+    ctx.fillStyle = `rgba(255, 240, 248, ${(0.1 + 0.35 * breathe).toFixed(2)})`;
+    ctx.fillRect(r.x + 4, r.y + 4, 6, r.h - 8);
+    const mid = r.y + r.h / 2;
+    // A pixel phone (6×10 with an ink rim) with a teal screen, centered where the career bar's icon is.
+    const pu = r.h >= 44 ? 3 : 2;
+    const pw = 6 * pu;
+    const ph = 10 * pu;
+    const px = Math.round(r.x + 18 + 16 - pw / 2);
+    const py = Math.round(mid - ph / 2);
     ctx.fillStyle = c.ink;
     ctx.fillRect(px - pu, py - pu, pw + 2 * pu, ph + 2 * pu);
     ctx.fillStyle = '#efe6f4';
     ctx.fillRect(px, py, pw, ph);
     ctx.fillStyle = '#4fd6c4';
     ctx.fillRect(px + pu, py + pu, pw - 2 * pu, ph - 3 * pu);
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.fillRect(px + pu, py + pu, pu, pu * 2);
     ctx.fillStyle = c.ink;
-    ctx.fillRect(px + Math.floor(pw / 2) - pu / 2, py + ph - 2 * pu, pu, pu);
-    drawPixelType(ctx, 'APP', cx, cy + R * 0.58, R > 40 ? 2 : 1, on ? INK.dark : { top: '#ffffff', bottom: '#ffe3f4', outline: c.ink, shadow: null }, 'center');
+    ctx.fillRect(px + Math.floor(pw / 2) - Math.floor(pu / 2), py + ph - Math.round(1.5 * pu), pu, pu);
+    const tx = r.x + 18 + 32 + 12;
+    const big = short ? 2 : 3;
+    const ink = on ? INK.dark : { top: '#ffe3f4', bottom: '#ff5fb8', outline: c.ink, shadow: 'rgba(0,0,0,0.6)' };
+    const tw = pxText(ctx, 'Get the app', tx, mid, big, ink, 'left', r.w - (tx - r.x) - 40);
+    pxText(ctx, '▶', r.x + r.w - 16, mid, big, ink, 'right');
+    // How to get it (installed, add to home screen…), if there's room between the words and the arrow.
+    const room = r.x + r.w - 16 - big * 6 - 12 - (tx + tw + 16);
+    if (room >= 48) pxText(ctx, menu.appInfo(), r.x + r.w - 16 - big * 6 - 12, mid, 1, on ? INK.dark : INK.dim, 'right', room);
   }
 
   /** The open drop-down list (Mode or CPU level): every choice at once, the current one starred. */
@@ -1912,16 +1944,22 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
     pxText(ctx, note || 'Tap a heading to open it.', PX, 985, 1, INK.dim, 'left', PW);
     return;
   }
-  // Controls legend.
-  let x = LX;
-  const y = 628;
+  // Controls legend, closing the left column (its foot level with the groups' on the right) and
+  // spanning exactly its width: Team A's keys from the left edge, Team B's ending at the right.
+  const y = left.legend.y + 2;
+  const keysA = ['W', 'A', 'S', 'D', 'SPACE'];
+  const keysB = ['←', '↑', '↓', '→', 'ENTER'];
+  const capsW = (keys: string[], gap: number) => keys.reduce((a, k) => a + keyCapW(k), 0) + gap * (keys.length - 1);
+  let kg = 5;
+  const side = (keys: string[], label: string) => pixelTypeWidth(label.toUpperCase(), 2) + 8 + capsW(keys, kg);
+  while (kg > 2 && left.legend.w - side(keysA, 'Team A') - side(keysB, 'Team B') < 16) kg--;
+  let x = left.legend.x;
   x += pxText(ctx, 'Team A', x, y + 11, 2, { ...INK.coral, bottom: c.teamA }) + 8;
-  for (const k of ['W', 'A', 'S', 'D']) x += keyCap(ctx, theme, x, y, k);
-  x += keyCap(ctx, theme, x, y, 'SPACE') + 22;
+  for (const k of keysA) x += keyCap(ctx, theme, x, y, k) - 5 + kg;
+  x = left.legend.x + left.legend.w - side(keysB, 'Team B');
   x += pxText(ctx, 'Team B', x, y + 11, 2, { ...INK.teal, top: '#dbe8ff', bottom: c.teamB }) + 8;
-  for (const k of ['←', '↑', '↓', '→']) x += keyCap(ctx, theme, x, y, k);
-  x += keyCap(ctx, theme, x, y, 'ENTER') + 22;
-  if (note) pxText(ctx, note, LX, 604, 2, INK.gold, 'left', MENU_W - LX * 2);
+  for (const k of keysB) x += keyCap(ctx, theme, x, y, k) - 5 + kg;
+  if (note) pxText(ctx, note, left.note.x, left.note.y + left.note.h / 2, 2, INK.gold, 'left', left.note.w);
   }
 }
 
@@ -1935,7 +1973,7 @@ function drawCollectionCard(ctx: CanvasRenderingContext2D, theme: Theme, r: { x:
   const alert = ex.boxes > 0 && !ex.nothingLeft;
   if (r.h < 60) {
     // The short layout: one row with the level, the XP bar and anything waiting.
-    pixelFrame(ctx, r.x - 4, r.y - 2, r.w + 8, r.h + 4, { edge: on ? c.activeRing : alert ? m.accent : c.uiEdge, fill: on ? m.rowActive : m.panel, ink: c.ink });
+    pixelFrame(ctx, r.x, r.y, r.w, r.h, { edge: on ? c.activeRing : alert ? m.accent : c.uiEdge, fill: on ? m.rowActive : m.panel, ink: c.ink });
     const mid = r.y + r.h / 2;
     let x = r.x + 12;
     x += drawPixelType(ctx, on ? '▶ COLLECTION' : 'COLLECTION', x, mid, 2, INK.gold) + 10;
