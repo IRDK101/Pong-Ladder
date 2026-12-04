@@ -14,6 +14,7 @@ import { composeSprite, matchSprite, randomParts } from '../core/sprite';
 import type { Theme } from '../theme';
 import { project, type Camera } from './camera';
 import { drawHeldPaddle } from './paddle';
+import { drawFigure, idOf } from './crisp';
 import { disc } from './prims';
 
 type Xf = (p: Vec3) => Vec3;
@@ -124,7 +125,10 @@ export function drawSideGame(b: CanvasRenderingContext2D, theme: Theme, cfg: Gam
   };
   // The far end, seen over the table.
   const farHigh = depthOf({ x: L + 0.45, y: W / 2, z: floorZ }) > depthOf({ x: -0.45, y: W / 2, z: floorZ });
-  const pose = poseAt(time + hashOf(key) * 0.37, hashOf(key));
+  const q = (v: number, k = 24) => Math.round(v * k) / k;
+  const p0 = poseAt(time + hashOf(key) * 0.37, hashOf(key));
+  // In small steps, so finished figures can be reused (crisp.ts drawFigure).
+  const pose = { ...p0, crouch: q(p0.crouch), lunge: q(p0.lunge), stretch: q(p0.stretch), hop: q(p0.hop), shift: q(p0.shift, 60) };
   const feetLocal = { x: farHigh ? L + 0.45 : -0.45, y: W / 2 + pose.shift * (farHigh ? 1 : -1), z: floorZ };
   const wf = place(feetLocal);
   const base = project(cam, wf);
@@ -141,16 +145,18 @@ export function drawSideGame(b: CanvasRenderingContext2D, theme: Theme, cfg: Gam
   const w0 = (hgt * sprite.w) / sprite.h;
   const sy = 1 - 0.07 * pose.crouch + 0.06 * pose.stretch;
   const sx = 1 + 0.06 * pose.crouch - 0.04 * pose.stretch + 0.05 * Math.max(0, pose.lunge);
-  b.save();
-  b.imageSmoothingEnabled = false;
-  b.translate(Math.round(base.x + dir * pose.lunge * hgt * 0.08), Math.round(base.y + pose.crouch * hgt * 0.02 - pose.hop * hgt * 0.12));
-  b.rotate(dir * pose.lunge * 0.11);
-  b.scale(sx, sy);
-  b.drawImage(bitmap(sprite), Math.round(-w0 / 2), Math.round(-hgt), Math.round(w0), Math.round(hgt));
-  if (ms) {
-    const unit = w0 / sprite.w;
-    const swing = 0.3 - 0.7 * pose.crouch + 1.3 * Math.max(0, pose.lunge) + pose.hop * 1.2;
-    drawHeldPaddle(b, -w0 / 2 + ms.hand.x * unit, -hgt + ms.hand.y * (hgt / sprite.h), unit, ms.hand.side, swing, false);
-  }
-  b.restore();
+  // Finished like the match players (crisp.ts): pixel grid, lit and shaded sides, ink outline.
+  const reach = w0 * 0.9 + hgt * 0.4;
+  const swing = q(0.3 - 0.7 * pose.crouch + 1.3 * Math.max(0, pose.lunge) + pose.hop * 1.2, 40);
+  const fkey = `s${idOf(sprite)}:${Math.round(hgt)}:${dir}:${pose.crouch}:${pose.lunge}:${pose.stretch}:${pose.hop}:${swing}`;
+  drawFigure(b, base.x, base.y, reach, reach, hgt * 1.45, hgt * 0.1, (x) => {
+    x.translate(Math.round(dir * pose.lunge * hgt * 0.08), Math.round(pose.crouch * hgt * 0.02 - pose.hop * hgt * 0.12));
+    x.rotate(dir * pose.lunge * 0.11);
+    x.scale(sx, sy);
+    x.drawImage(bitmap(sprite), Math.round(-w0 / 2), Math.round(-hgt), Math.round(w0), Math.round(hgt));
+    if (ms) {
+      const unit = w0 / sprite.w;
+      drawHeldPaddle(x, -w0 / 2 + ms.hand.x * unit, -hgt + ms.hand.y * (hgt / sprite.h), unit, ms.hand.side, swing, false);
+    }
+  }, fkey);
 }

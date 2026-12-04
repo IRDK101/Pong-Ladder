@@ -7,6 +7,7 @@
 // crater with its walls rising all round (lit on the sun's side). It never
 // moves during a match, so each view is drawn once and kept.
 
+import { paintVignette, pixelize } from './palette';
 import type { GameConfig } from '../config';
 import type { Vec3 } from '../core/physics';
 import type { Theme } from '../theme';
@@ -32,9 +33,12 @@ export function drawMoon(b: CanvasRenderingContext2D, theme: Theme, cfg: GameCon
     img = document.createElement('canvas');
     img.width = W;
     img.height = H;
-    const o = img.getContext('2d')!;
+    const o = img.getContext('2d', { willReadFrequently: true })!;
     o.imageSmoothingEnabled = false;
     paintMoon(o, theme, cfg, cam, W, H);
+    // Onto the shared palette, pixel-art style (render/palette.ts).
+    paintVignette(o, 0.45);
+    pixelize(o, { ink: true });
     if (cache.size > 8) cache.clear();
     cache.set(key, img);
   }

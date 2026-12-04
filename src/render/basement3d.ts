@@ -13,6 +13,7 @@ import { drawSideGame } from './sideGames';
 import { drawStyledCup } from './cups';
 import { BAR, BEAMS, BENCH, FIXTURES, FRIDGES, PILLARS, ROOM, ROW_Y, SOFFIT, STAGE, VENUE_ORDER, basementToWorld, tableToBasement, type Paint } from './basement';
 import { project, type Camera } from './camera';
+import { paintVignette, pixelize } from './palette';
 import { cylinder, disc, trashCan, floorSpecks, line, poly, shadeHex, stripe, textBitmap, texturedTopFine, xbox, type Xf } from './prims';
 
 /** Height where the black painted header band starts on the walls. */
@@ -144,7 +145,51 @@ export function backgroundDesign(spot: Venue, playSpot: Venue, design: TableDesi
   return spot === design ? playSpot : spot;
 }
 
+/** One step of a cached room: a finished pixel-art layer, or something drawn fresh every frame (a side table and its player). */
+type RoomStep = HTMLCanvasElement | ((ctx: CanvasRenderingContext2D, now: number) => void);
+const roomCache = new Map<string, RoomStep[]>();
+
+/**
+ * The basement around the table. The room never moves, so it is painted once per camera into
+ * layers, each put through the pixel-art pass (shared palette, dithered shading, ink edges); the
+ * side tables, whose players move, are drawn live between the layers that sit behind and in front
+ * of them. The tables keep their own colors.
+ */
 export function drawBasement(b: CanvasRenderingContext2D, theme: Theme, cfg: GameConfig, cam: Camera, venue: Venue): void {
+  const W = b.canvas.width;
+  const H = b.canvas.height;
+  const key = `${venue}:${cfg.design}:${W}x${H}:${[cam.eye.x, cam.eye.y, cam.eye.z, cam.f.x, cam.f.y, cam.f.z].map((v) => v.toFixed(3)).join(',')}`;
+  let steps = roomCache.get(key);
+  if (!steps) {
+    steps = paintBasement(theme, cfg, cam, venue, W, H);
+    if (roomCache.size > 8) roomCache.clear();
+    roomCache.set(key, steps);
+  }
+  const now = performance.now() / 1000;
+  for (const s of steps) {
+    if (typeof s === 'function') s(b, now);
+    else b.drawImage(s, 0, 0);
+  }
+}
+
+function paintBasement(theme: Theme, cfg: GameConfig, cam: Camera, venue: Venue, bw: number, bh: number): RoomStep[] {
+  const steps: RoomStep[] = [];
+  const layer = () => {
+    const c = document.createElement('canvas');
+    c.width = bw;
+    c.height = bh;
+    const x = c.getContext('2d', { willReadFrequently: true })!;
+    x.imageSmoothingEnabled = false;
+    return x;
+  };
+  const finish = (x: CanvasRenderingContext2D) => {
+    // The room darkens toward the edges of the view (baked in, so it dithers with the rest).
+    paintVignette(x);
+    pixelize(x, { ink: true });
+    steps.push(x.canvas);
+  };
+  // `b` is the layer being painted; it moves on to a fresh one after each side table.
+  let b = layer();
   const R = theme.room;
   const xf = basementToWorld(cfg, venue);
   const { x0, x1, y0, y1, ceilZ } = ROOM;
@@ -255,13 +300,16 @@ export function drawBasement(b: CanvasRenderingContext2D, theme: Theme, cfg: Gam
     const bg = backgroundDesign(v, venue, cfg.design);
     // Characters play their own games at the other tables (render/sideGames.ts): the far players
     // go behind the table, the near ones and the ball in front of it.
-    const now = performance.now() / 1000;
     const slot = sideSlot++;
     things.push({
       d: depth(t({ x: L / 2, y: W / 2, z: 0 })),
       draw: () => {
-        drawSideGame(b, theme, cfg, cam, v, slot, place, now);
-        drawTableAt(b, theme, cfg, cam, v, place, true, bg);
+        finish(b);
+        steps.push((ctx, now) => {
+          drawSideGame(ctx, theme, cfg, cam, v, slot, place, now);
+          drawTableAt(ctx, theme, cfg, cam, v, place, true, bg);
+        });
+        b = layer();
       },
     });
   }
@@ -285,6 +333,8 @@ export function drawBasement(b: CanvasRenderingContext2D, theme: Theme, cfg: Gam
   })
     .sort((a, c) => c.d - a.d)
     .forEach(({ bm }) => drawBeam(b, theme, cam, xf, bm, ceilZ));
+  finish(b);
+  return steps;
 }
 
 function drawPaneledWall(b: CanvasRenderingContext2D, theme: Theme, cam: Camera, m: WallMap, len: number, floorZ: number, ceilZ: number, rnd: () => number): void {

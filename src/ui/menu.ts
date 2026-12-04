@@ -10,6 +10,7 @@ import { updateLabel } from '../version';
 import { panel } from '../render/hud';
 import { drawPixelType, INK, pixelTypeWidth, pxText } from '../render/pixelFont';
 import { pixelFrame } from '../render/frame';
+import { pixelVignette } from '../render/palette';
 import { shadeHex } from '../render/prims';
 /** A hex color with alpha. */
 const hexA = (hex: string, a: number) => `rgba(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)}, ${a})`;
@@ -1150,14 +1151,26 @@ export interface MenuExtras {
 
 const NO_EXTRAS: MenuExtras = { level: 1, xpInto: 0, xpSpan: 150, boxes: 0, nothingLeft: false, newRewards: 0, pending: 0, offline: true, team: [], tableArt: null };
 
+/** Shade left to right in a few hard-edged bands, from one rgba color to another. */
+function bandShade(ctx: CanvasRenderingContext2D, w: number, h: number, from: string, to: string): void {
+  const parse = (s: string) => (s.match(/[\d.]+/g) ?? ['0', '0', '0', '0']).map(Number);
+  const a = parse(from);
+  const b = parse(to);
+  const N = 6;
+  for (let i = 0; i < N; i++) {
+    const k = i / (N - 1);
+    const mix = a.map((v, j) => v + (b[j] - v) * k);
+    ctx.fillStyle = `rgba(${Math.round(mix[0])},${Math.round(mix[1])},${Math.round(mix[2])},${mix[3].toFixed(3)})`;
+    const x0 = Math.round((w * i) / N);
+    ctx.fillRect(x0, 0, Math.round((w * (i + 1)) / N) - x0, h);
+  }
+}
+
 export function drawMenu(ctx: CanvasRenderingContext2D, theme: Theme, screen: View, menu: Menu, note: string, extras: MenuExtras = NO_EXTRAS): void {
   const m = theme.menu;
   // Darken the live demo behind, more on the left where the text is.
-  const g = ctx.createLinearGradient(0, 0, screen.width, 0);
-  g.addColorStop(0, m.shadeLeft);
-  g.addColorStop(1, m.shadeRight);
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, screen.width, screen.height);
+  // In hard steps (pixel-art banding), not a smooth gradient.
+  bandShade(ctx, screen.width, screen.height, m.shadeLeft, m.shadeRight);
   const L = menuLayout(screen);
   ctx.save();
   ctx.translate(L.ox, L.oy);
@@ -1266,8 +1279,12 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
     ctx.save();
     ctx.globalAlpha = le;
     const pulse = 0.5 + 0.5 * Math.sin(nowT / 500);
-    ctx.shadowColor = `rgba(255, 196, 64, ${0.35 + 0.25 * pulse})`;
-    ctx.shadowBlur = 10;
+    // A pixel halo (the lettering in gold, one pixel out each way) that pulses, instead of a soft glow.
+    const rs = short || portrait ? 3 : 4;
+    ctx.save();
+    ctx.globalAlpha *= 0.25 + 0.3 * pulse;
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) drawPixelType(ctx, 'ROAD TO MASTERS', lx + sw / 2 + dx * rs, titleBottom + 20 + dy * rs, rs, { top: '#ffb000', bottom: '#ffb000', outline: '#ffb000', shadow: null }, 'center');
+    ctx.restore();
     drawPixelType(ctx, 'ROAD TO MASTERS', lx + sw / 2, titleBottom + 20, short || portrait ? 3 : 4, { top: '#fff6c8', bottom: '#ffb000', outline: c.ink, shadow: 'rgba(0,0,0,0.6)' }, 'center');
     ctx.restore();
   }
@@ -1415,8 +1432,12 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
     ctx.save();
     // The highlight breathes gently.
     const hl = groupColor(curRow.id);
-    ctx.shadowColor = hexA(hl, 0.55);
-    ctx.shadowBlur = 12 + 6 * Math.sin(now / 380) - pk * 8;
+    // A pixel halo round it (two hard rings of the highlight color) that breathes, not a soft glow.
+    const br = 0.5 + 0.5 * Math.sin(now / 380);
+    ctx.fillStyle = hexA(hl, (0.22 + 0.2 * br) * (1 - pk));
+    ctx.fillRect(slid.x - 5 + sh, slid.y - 5 + sh, slid.w + 10 - sh * 2, slid.h + 10 - sh * 2);
+    ctx.fillStyle = hexA(hl, (0.3 + 0.25 * br) * (1 - pk));
+    ctx.fillRect(slid.x - 3 + sh, slid.y - 3 + sh, slid.w + 6 - sh * 2, slid.h + 6 - sh * 2);
     ctx.fillStyle = c.ink;
     ctx.fillRect(slid.x - 1 + sh, slid.y - 1 + sh, slid.w + 2 - sh * 2, slid.h + 2 - sh * 2);
     ctx.restore();
@@ -1549,18 +1570,23 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
     if (rip < 0.6) {
       ctx.save();
       ctx.globalAlpha *= (1 - rip / 0.6) * 0.5;
-      ctx.strokeStyle = col;
-      ctx.lineWidth = u;
-      ctx.beginPath();
-      ctx.arc(cx, cy, R + 4 + rip * 30, 0, Math.PI * 2);
-      ctx.stroke();
+      // A ring of chunky pixels: block outlines of the disc at this radius.
+      const rr = R + 4 + rip * 30;
+      ctx.fillStyle = col;
+      for (let y = -rr; y < rr; y += u) {
+        const yy = y + u / 2;
+        const half = Math.floor(Math.sqrt(Math.max(0, rr * rr - yy * yy)) / u) * u;
+        const inner = Math.floor(Math.sqrt(Math.max(0, (rr - u) * (rr - u) - yy * yy)) / u) * u;
+        const wdt = Math.max(u, half - inner);
+        ctx.fillRect(Math.round(cx - half), Math.round(cy + y), wdt, u);
+        ctx.fillRect(Math.round(cx + half - wdt), Math.round(cy + y), wdt, u);
+      }
       ctx.restore();
     }
-    ctx.save();
-    ctx.shadowColor = hexA(col, 0.25 + 0.3 * breathe);
-    ctx.shadowBlur = 10 + 8 * breathe;
+    // The glow: two see-through pixel rings round the disc, breathing.
+    disc(R + u * 2, hexA(col, 0.12 + 0.15 * breathe));
+    disc(R + u, hexA(col, 0.2 + 0.2 * breathe));
     disc(R, c.ink);
-    ctx.restore();
     disc(R - u, on ? '#ffd0ea' : col);
     // Lit top, deeper bottom.
     ctx.save();
@@ -1645,22 +1671,27 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
     pxText(ctx, k === SPEED_MID ? 'realistic pace' : `${pace}% pace`, r.x + r.w - 26 - vw, top, 1, on ? INK.dark : INK.dim, 'right');
     ctx.restore();
     // The track: cool on the slow end, warm toward Masters.
-    const grad = ctx.createLinearGradient(t.x0, 0, t.x1, 0);
-    grad.addColorStop(0, '#4fb3c9');
-    grad.addColorStop(0.5, '#e8d27a');
-    grad.addColorStop(0.75, '#f08a3c');
-    grad.addColorStop(1, '#e0413a');
+    // In hard color steps (one per speed notch), pixel style.
+    const TRACK = ['#3fb59a', '#4fd6c4', '#a8f0e6', '#e6d6a8', '#e8c547', '#ffd166', '#ff9a3c', '#ff8a3a', '#d4682c', '#ff6a5c', '#d6342c'];
+    const steps = (x1: number, alpha: number) => {
+      ctx.save();
+      ctx.globalAlpha *= alpha;
+      const seg = (t.x1 - t.x0) / TRACK.length;
+      TRACK.forEach((col, i) => {
+        const a = t.x0 + i * seg;
+        const b = Math.min(x1, a + seg);
+        if (b <= a) return;
+        ctx.fillStyle = col;
+        ctx.fillRect(Math.round(a), t.y - 2, Math.round(b) - Math.round(a), 4);
+      });
+      ctx.restore();
+    };
     ctx.fillStyle = c.ink;
     ctx.fillRect(t.x0 - 2, t.y - 4, t.x1 - t.x0 + 4, 8);
-    ctx.save();
-    ctx.globalAlpha *= on ? 0.55 : 0.4;
-    ctx.fillStyle = grad;
-    ctx.fillRect(t.x0, t.y - 2, t.x1 - t.x0, 4);
-    ctx.restore();
+    steps(t.x1, on ? 0.55 : 0.4);
     // The filled part, up to the thumb.
     const tx = xAt(k);
-    ctx.fillStyle = grad;
-    ctx.fillRect(t.x0, t.y - 2, tx - t.x0, 4);
+    steps(tx, 1);
     // Notches: taller for the named levels, tallest for Normal.
     for (let i = 0; i < n; i++) {
       const named = !/[+−]$/.test(SPEED_STEPS[i].label);
@@ -1679,7 +1710,7 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
     ctx.fillRect(Math.round(gx - R - 1), Math.round(t.y - R - 1), R * 2 + 2, R * 2 + 2);
     ctx.fillStyle = on ? ink : '#fff4dc';
     ctx.fillRect(Math.round(gx - R), Math.round(t.y - R), R * 2, R * 2);
-    ctx.fillStyle = grad;
+    ctx.fillStyle = TRACK[Math.min(TRACK.length - 1, Math.floor((k / Math.max(1, n - 1)) * TRACK.length))];
     ctx.fillRect(Math.round(gx - R + 2), Math.round(t.y - R + 2), R * 2 - 4, R * 2 - 4);
     if (on) {
       // Arrow hints at the ends while the row is selected.
@@ -2112,11 +2143,14 @@ export function drawEndScreen(ctx: CanvasRenderingContext2D, theme: Theme, scree
       ctx.fillRect(Math.round(xx), Math.round(yy), 1, 12);
     }
     // A dark vignette closing in.
-    const vg = ctx.createRadialGradient(cx, MENU_H / 2, 120, cx, MENU_H / 2, 620);
-    vg.addColorStop(0, 'rgba(0,0,0,0)');
-    vg.addColorStop(1, `rgba(0,0,0,${0.55 * ease(t * 1.5)})`);
-    ctx.fillStyle = vg;
-    ctx.fillRect(0, 0, MENU_W, MENU_H);
+    // (Pixel dither, render/palette.ts.)
+    ctx.save();
+    ctx.globalAlpha *= ease(t * 1.5);
+    const sm = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(pixelVignette(Math.round(MENU_W / 4), Math.round(MENU_H / 4), 0.9), 0, 0, MENU_W, MENU_H);
+    ctx.imageSmoothingEnabled = sm;
+    ctx.restore();
   }
 
   // The panel slides up into place.
@@ -2159,11 +2193,15 @@ export function drawEndScreen(ctx: CanvasRenderingContext2D, theme: Theme, scree
     const iw = Math.round(img.width * sc);
     const ih = Math.round(img.height * sc);
     if (win) {
+      // A pulsing pixel halo behind the title (gold blocks one art pixel out), not a soft glow.
+      const k = Math.max(2, Math.round(sc));
       ctx.save();
-      ctx.shadowColor = 'rgba(255, 200, 80, 0.7)';
-      ctx.shadowBlur = 18 + Math.sin(t * 4) * 6;
-      ctx.drawImage(img, Math.round(cx - iw / 2), Math.round(ty - ih / 2), iw, ih);
+      ctx.globalAlpha *= 0.35 + 0.2 * Math.sin(t * 4);
+      ctx.fillStyle = '#ffd166';
+      ctx.fillRect(Math.round(cx - iw / 2 - k * 2), Math.round(ty - ih / 2 + k), iw + k * 4, ih - k * 2);
+      ctx.fillRect(Math.round(cx - iw / 2 - k), Math.round(ty - ih / 2), iw + k * 2, ih);
       ctx.restore();
+      ctx.drawImage(img, Math.round(cx - iw / 2), Math.round(ty - ih / 2), iw, ih);
       // Sparkles around the title.
       for (let i = 0; i < 6; i++) {
         const ph = (t * 1.3 + i / 6) % 1;

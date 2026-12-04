@@ -147,11 +147,14 @@ function planks(w: number, h: number, left: boolean): HTMLCanvasElement {
     o.fillRect(x, cut, pw, 2);
   }
   // Darker toward the outer edge, so the controls and the panel stand out.
-  const g = o.createLinearGradient(0, 0, cv.width, 0);
-  g.addColorStop(left ? 0 : 1, 'rgba(0,0,0,0.5)');
-  g.addColorStop(left ? 1 : 0, 'rgba(0,0,0,0.12)');
-  o.fillStyle = g;
-  o.fillRect(0, 0, cv.width, cv.height);
+  // (In hard bands, pixel style.)
+  const N = 5;
+  for (let i = 0; i < N; i++) {
+    const k = i / (N - 1);
+    o.fillStyle = `rgba(13,10,8,${(left ? 0.5 - 0.38 * k : 0.12 + 0.38 * k).toFixed(3)})`;
+    const x0 = Math.round((cv.width * i) / N);
+    o.fillRect(x0, 0, Math.round((cv.width * (i + 1)) / N) - x0, cv.height);
+  }
   plankCache.set(key, cv);
   return cv;
 }

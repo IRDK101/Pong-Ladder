@@ -25,7 +25,7 @@ import { addPlayerBox, alphaOverPlayers, clearPlayerBoxes } from './overlap';
 import { drawMoon } from './moon3d';
 import { drawBasement, drawTableAt } from './basement3d';
 import { disc, IDENTITY, ring, screenEllipse } from './prims';
-import { crispLayer, pixelDither, pixelRing } from './crisp';
+import { crispLayer, drawFigure, idOf, pixelDither, pixelRing } from './crisp';
 import { SPIN_LABELS } from '../game/shot';
 import type { View } from './renderer';
 
@@ -303,12 +303,7 @@ export function renderGame3D(ctx: CanvasRenderingContext2D, theme: Theme, v: Vie
       layers[0].drawImage(vp.front, 0, 0);
       ctx.drawImage(vp.buf, vp.x, vp.y, vp.w, vp.h);
     } else for (const c of [vp.buf, vp.hi, vp.front]) ctx.drawImage(c, vp.x, vp.y, vp.w, vp.h);
-    // Vignette, in screen space over all layers.
-    const vg = ctx.createRadialGradient(vp.x + vp.w / 2, vp.y + vp.h * 0.55, vp.h * 0.35, vp.x + vp.w / 2, vp.y + vp.h * 0.55, vp.w * 0.75);
-    vg.addColorStop(0, 'rgba(0,0,0,0)');
-    vg.addColorStop(1, theme.room.vignette);
-    ctx.fillStyle = vg;
-    ctx.fillRect(vp.x, vp.y, vp.w, vp.h);
+    // (The vignette is baked into the room's pixel art: basement3d.ts, moon3d.ts.)
     if (labels) drawLabels(ctx, theme, game, vp);
   }
 }
@@ -486,31 +481,38 @@ function drawPerson(b: CanvasRenderingContext2D, theme: Theme, game: Game, cam: 
   const sprite = smooth(raw);
   // The hit animation (see hitPose): a ready crouch as the rings close, a snap lunge with a stretch
   // and a tilt toward the ball at the hit, then a springy recovery. Drawn about the player's feet.
-  const pose = hitPose(game, p);
+  // The pose, in small steps (finer than a pixel moves), so a finished figure can be reused.
+  const q = (v: number, k = 24) => Math.round(v * k) / k;
+  const raw0 = hitPose(game, p);
+  const pose = { crouch: q(raw0.crouch), lunge: q(raw0.lunge), stretch: q(raw0.stretch) };
   const moving = pose.lunge !== 0 || pose.crouch !== 0 || pose.stretch !== 0;
   const ballAt = moving ? project(cam, game.ball.pos) : null;
   const dir = ballAt ? Math.sign(ballAt.x - base.x) || 1 : 1;
   const w0 = (hgt * sprite.w) / sprite.h;
   const sy = 1 - 0.07 * pose.crouch + 0.06 * pose.stretch;
   const sx = 1 + 0.06 * pose.crouch - 0.04 * pose.stretch + 0.05 * Math.max(0, pose.lunge);
+  const swing = q(0.3 - 0.7 * pose.crouch + 1.3 * Math.max(0, pose.lunge) + 0.05 * Math.sin(game.time * 2 + p.side.length), 40);
   // Your own team, seen over their shoulders, is a little see-through so the table stays readable.
   if (fromBehind) b.globalAlpha = fade ? 0.45 : 0.88;
-  b.save();
-  if (moving) {
-    b.translate(Math.round(base.x + dir * pose.lunge * hgt * 0.08), Math.round(base.y + pose.crouch * hgt * 0.02));
-    b.rotate(dir * pose.lunge * 0.11);
-    b.scale(sx, sy);
-  } else b.translate(Math.round(base.x), Math.round(base.y));
-  b.drawImage(bitmap(sprite), Math.round(-w0 / 2), Math.round(-hgt), Math.round(w0), Math.round(hgt));
-  // The paddle: cocked back in the ready crouch, swung forward and up at the hit, resting tilted between.
-  if (ms) {
-    const unit = w0 / raw.w;
-    const gx = -w0 / 2 + ms.hand.x * unit;
-    const gy = -hgt + ms.hand.y * (hgt / raw.h);
-    const swing = 0.3 - 0.7 * pose.crouch + 1.3 * Math.max(0, pose.lunge) + 0.05 * Math.sin(game.time * 2 + p.side.length);
-    drawHeldPaddle(b, gx, gy, unit, ms.hand.side, swing, fromBehind);
-  }
-  b.restore();
+  // Drawn as a figure (crisp.ts): on the scene's pixel grid with an ink outline and a lit and a
+  // shaded side, like the cups and table.
+  const reach = w0 * 0.9 + hgt * 0.35;
+  const key = `p${idOf(sprite)}:${Math.round(hgt)}:${dir}:${pose.crouch}:${pose.lunge}:${pose.stretch}:${swing}:${fromBehind ? 1 : 0}`;
+  drawFigure(b, base.x, base.y, reach, reach, hgt * 1.35, hgt * 0.12, (x) => {
+    if (moving) {
+      x.translate(Math.round(dir * pose.lunge * hgt * 0.08), Math.round(pose.crouch * hgt * 0.02));
+      x.rotate(dir * pose.lunge * 0.11);
+      x.scale(sx, sy);
+    }
+    x.drawImage(bitmap(sprite), Math.round(-w0 / 2), Math.round(-hgt), Math.round(w0), Math.round(hgt));
+    // The paddle: cocked back in the ready crouch, swung forward and up at the hit, resting tilted between.
+    if (ms) {
+      const unit = w0 / raw!.w;
+      const gx = -w0 / 2 + ms.hand.x * unit;
+      const gy = -hgt + ms.hand.y * (hgt / raw!.h);
+      drawHeldPaddle(x, gx, gy, unit, ms.hand.side, swing, fromBehind);
+    }
+  }, key);
   b.globalAlpha = 1;
   const y = Math.round(head.y);
   if (active) {

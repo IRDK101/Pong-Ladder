@@ -409,6 +409,17 @@ export function injectStyles(theme: Theme): void {
   #ui .statline { font-size: 11px; }
   #ui input[type=text], #ui textarea { font-family: ${PIXEL_BODY}; }
   #ui .dim { letter-spacing: 0.01em; }
+  /* The pixel-art pass (2.26): the same look as the game's canvas art everywhere. Square corners,
+     hard (unblurred) shadows and glows, hard-edged fills, and pictures kept as crisp pixels. */
+  #ui *, #ui *::before, #ui *::after { border-radius: 0 !important; }
+  #ui img, #ui canvas { image-rendering: pixelated; }
+  #ui .team-col.mine { background: rgba(74, 63, 36, 0.45); }
+  #ui .team-col.ready { box-shadow: 0 0 0 2px ${c.good}, 0 0 0 4px rgba(127, 224, 140, 0.3); }
+  #ui .setup-ready { box-shadow: 0 -4px 0 rgba(13, 10, 8, 0.6); }
+  #ui .panel > .row.spread:first-child { background: rgba(13, 10, 8, 0.96); box-shadow: 0 4px 0 rgba(13, 10, 8, 0.55); }
+  #ui .spot.on::after { background: linear-gradient(110deg, transparent 44%, rgba(255, 240, 200, 0.22) 44% 52%, transparent 52%); background-size: 250% 100%; }
+  #ui .bar { outline: 2px solid ${c.ink}; }
+  @keyframes picked { 0% { box-shadow: inset 0 0 0 3px ${c.gold}, inset 0 0 0 0 rgba(255, 214, 110, 0.7); } 50% { box-shadow: inset 0 0 0 3px ${c.gold}, inset 0 0 0 6px rgba(255, 214, 110, 0.35); } 100% { box-shadow: inset 0 0 0 3px ${c.gold}, inset 0 0 0 6px rgba(255, 214, 110, 0); } }
   `;
   document.head.append(h('style', { id: 'pong-ui-style' }, css));
 }

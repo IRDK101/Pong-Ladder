@@ -193,12 +193,16 @@ export function drawTensionBar(ctx: CanvasRenderingContext2D, game: Game, cx: nu
   const fx = Math.round(barX + Math.max(0, Math.min(barW, fill)) - (FLAME_W * u) / 2 + j.x);
   const fy = Math.max(Math.round(y), Math.round(barY + barH / 2 - FLAME_H * u * 0.72 - t * 4 + j.y));
   if (t > 0.05) {
-    // A soft glow behind it.
-    const g = ctx.createRadialGradient(fx + (FLAME_W * u) / 2, fy + FLAME_H * u * 0.6, 2, fx + (FLAME_W * u) / 2, fy + FLAME_H * u * 0.6, FLAME_H * u);
-    g.addColorStop(0, `rgba(255, 150, 40, ${0.25 + 0.35 * t})`);
-    g.addColorStop(1, 'rgba(255, 120, 20, 0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(fx - FLAME_W * u, fy - FLAME_H * u * 0.4, FLAME_W * u * 3, FLAME_H * u * 2);
+    // A glow behind it in chunky pixels: nested blocky discs, each a little more see-through.
+    const gx = fx + (FLAME_W * u) / 2;
+    const gy = fy + FLAME_H * u * 0.6;
+    for (const [rad, a] of [[FLAME_H * u * 0.95, 0.12], [FLAME_H * u * 0.7, 0.18], [FLAME_H * u * 0.45, 0.24]] as const) {
+      ctx.fillStyle = `rgba(255, 138, 58, ${(a * (0.6 + t)).toFixed(3)})`;
+      for (let yy = -rad; yy < rad; yy += u) {
+        const half = Math.floor(Math.sqrt(Math.max(0, rad * rad - (yy + u / 2) ** 2)) / u) * u;
+        if (half > 0) ctx.fillRect(Math.round(gx - half), Math.round(gy + yy), half * 2, u);
+      }
+    }
   }
   ctx.save();
   ctx.imageSmoothingEnabled = false;

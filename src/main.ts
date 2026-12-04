@@ -10,6 +10,7 @@ import { Game, idleInput, POSITIONS, type Roster, type TeamInput } from './game/
 import { CpuController, type Difficulty } from './game/ai';
 import { coopInput, leadSide } from './game/controllers';
 import { cameraFrame, teamCamera } from './render/camera';
+import { setPixelGrid } from './render/frame';
 import { pickCup3D, renderGame3D, setSceneInset } from './render/renderer3d';
 import { isTyping, Keyboard } from './input/keyboard';
 import { isTouchDevice, TouchControls } from './input/touch';
@@ -69,6 +70,8 @@ function resize(): void {
   canvas.style.width = `${w}px`;
   canvas.style.height = `${h}px`;
   view = makeView(baseCfg, theme, w, h);
+  // The HUD and menu frames use the 3D scene's pixel size (see viewports in render/renderer3d.ts).
+  setPixelGrid(Math.max(baseCfg.camera.pixelSize, Math.round(h / baseCfg.camera.rows)) * dpr);
 }
 resize();
 window.addEventListener('resize', resize);

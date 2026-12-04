@@ -1661,3 +1661,45 @@ focus, with a flag near the table and the lander far off. A second Moon spot,
 "In a crater", sets the table on a crater's dark floor with the walls rising all
 round (sunlit on the sun's side, in deep shadow on the other) and the sky and
 Earth still over the rim. Works online too (Setting: Moon · in a crater).
+
+## Version 2.26 — One pixel-art look
+
+Everything outside the tables now follows the style of the cups, table and
+crosshair: hard pixels on one grid, a shared palette, dithered shading and dark
+ink edges.
+
+**Shared palette** (render/palette.ts). About a hundred colors in ramps (inks,
+slate, wood, khaki, clay, rust, gold, orange, green, teal, sky, blue, violet,
+pink), holding the room's, the Moon's and the UI's colors. The tables, their
+skis and the cups keep their own colors.
+
+**Backdrops.** The basement is painted once per camera into layers and each
+goes through the pixel pass: every pixel onto the palette, in-between shades as
+a 25% or 50% ordered (Bayer) dither of two shades of one ramp, see-through
+pixels made solid or clear, and ink on clear pixels touching a shape and on the
+dark side of sharp light/dark edges. The side tables and their players, which
+move, are drawn live between the layers that sit behind and in front of them,
+so the room costs one image per layer per frame. The Moon (already cached) gets
+the same pass. The vignette is baked into the room before the pass, so it
+becomes dithered bands of darker palette shades instead of a smooth overlay
+across the whole picture.
+
+**Characters** (crisp.ts drawFigure). Each player, and each side-table player,
+is drawn onto a scratch layer at the scene's pixel size and finished there:
+hard edges, a shadow band on the right of each row and a lit pixel on the left,
+the top pixel of each column lit, and a one-pixel ink outline round the whole
+figure and paddle. Finished figures are kept by pose (poses in small steps) so
+a player holding still costs one image per frame.
+
+**HUD and menus.** Pixel frames are drawn on the scene's pixel grid (one art
+pixel = the scene's pixel size, whatever the menu's scale): outline, inner edge,
+studs and shadow are whole art pixels. Soft glows and gradients became pixel
+equivalents: hard bands for the home screen's left shade and the touch planks,
+pixel halos for the selected row, Road to Masters, the APP badge (and its
+ripple is a ring of blocks) and the win title, a stepped color track for
+Speed, nested block discs behind the flame, and the end screen's vignette is a
+dither.
+
+**Screens.** The web-panel screens have square corners everywhere, hard
+(unblurred) glows and shadows, hard-edged fills, and pictures drawn as crisp
+pixels.
