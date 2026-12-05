@@ -12,7 +12,7 @@ import { withPassiveStats } from '../core/passives';
 import { effectiveStats, NEUTRAL_STATS, type Stats } from '../core/stats';
 import { DEFAULT_HIT_STYLES, DEFAULT_SERVE_STYLES, getStyle, playableHitStyles, type ShotStyle } from '../core/styles';
 import { diagonalOf, laneOf, quarterOf, quarterRect, teamHalfRect, type Rect } from '../core/table';
-import { otherTeam, playerKey, type Cup, type PlayerId, type Side, type TeamId } from '../core/types';
+import { otherTeam, playerKey, type Cup, type CupState, type PlayerId, type Side, type TeamId } from '../core/types';
 import { apexOffset, computeHit, computeServe, SPIN_LABELS, spinOf, timingLabel, timingQuality, timingWindow, type Aim, type AimSpec, type IncomingSpin, type SpinChoice, type SwingContext } from './shot';
 
 /** Who is playing a position this game: a character (or a generic player) and the human behind it. */
@@ -110,9 +110,27 @@ export interface TeamInput {
 }
 
 /** The compact game state the host sends to the other device in online play. */
+/**
+ * A team's cups packed into one short string for an online update ("id:x:y:s;…", positions in
+ * 1/100 mm, s the state's first letter), about a third of their JSON. Cups make up half of an
+ * update and barely change, so this cuts what the host sends by about a third.
+ */
+export function packCups(cups: Cup[]): string {
+  return cups.map((c) => `${c.id}:${Math.round(c.x * 1e5)}:${Math.round(c.y * 1e5)}:${c.state[0]}`).join(';');
+}
+const CUP_STATES: Record<string, CupState> = { f: 'full', h: 'half', r: 'removed' };
+export function unpackCups(team: TeamId, packed: string): Cup[] {
+  if (!packed) return [];
+  return packed.split(';').map((p) => {
+    const [id, x, y, s] = p.split(':');
+    return { id, team, x: Number(x) / 1e5, y: Number(y) / 1e5, state: CUP_STATES[s] ?? 'full' };
+  });
+}
+
 export interface NetState {
   t: number;
-  st: GameState;
+  /** The rules state; its cups may come packed (see packCups) when the other device reads them. */
+  st: Omit<GameState, 'cups'> & { cups: GameState['cups'] | Record<TeamId, string> };
   ball: { p: Vec3; v: Vec3; s: BallPhysics['status']; sb: number; fx: BallPhysics['fx'] };
   aim: Record<TeamId, Aim>;
   hs: Record<TeamId, SpinChoice | null>;
@@ -173,6 +191,8 @@ export interface Message {
   time: number;
   /** The referee call it came from (the HUD skips routine ones). */
   kind?: string;
+  /** Online: a note for this device only (who you are), never sent to the other one. */
+  local?: boolean;
 }
 
 export interface Feedback {
@@ -621,11 +641,12 @@ export class Game {
   remoteAim: Partial<Record<TeamId, boolean>> = {};
 
   /** Online play (host): everything the other device needs to draw the game. */
-  netState(): NetState {
+  netState(pack = false): NetState {
     const r = (v: Vec3): Vec3 => ({ x: +v.x.toFixed(4), y: +v.y.toFixed(4), z: +v.z.toFixed(4) });
+    const st = this.engine.state;
     return {
       t: +this.time.toFixed(3),
-      st: this.engine.state,
+      st: pack ? { ...st, cups: { A: packCups(st.cups.A), B: packCups(st.cups.B) } } : st,
       ball: { p: r(this.ball.pos), v: r(this.ball.vel), s: this.ball.status, sb: Number.isFinite(this.ball.sinceBounce) ? +this.ball.sinceBounce.toFixed(3) : -1, fx: this.ball.fx },
       aim: { A: { ...this.aim.A }, B: { ...this.aim.B } },
       hs: { ...this.heldSpin },
@@ -634,7 +655,7 @@ export class Game {
       sw: { ...this.swung },
       bo: { ...this.bounced },
       fb: this.feedback,
-      msg: this.messages.slice(-3),
+      msg: this.messages.filter((m) => !m.local).slice(-3),
       fxs: this.cupFx.filter((f) => this.time - f.time < 1.5).slice(-4),
       cel: this.celebrations.filter((k) => this.time - k.time < 2).slice(-2),
       pc: this.penaltyCursor,
@@ -645,7 +666,8 @@ export class Game {
   /** Online play (guest): take the host's state. `own` is this device's team: its crosshair stays local. */
   applyNet(n: NetState, own: TeamId): void {
     this.time = n.t;
-    this.engine.restore(n.st);
+    const cups = n.st.cups;
+    this.engine.restore({ ...n.st, cups: { A: typeof cups.A === 'string' ? unpackCups('A', cups.A) : cups.A, B: typeof cups.B === 'string' ? unpackCups('B', cups.B) : cups.B } });
     this.ball.pos = { ...n.ball.p };
     this.ball.vel = { ...n.ball.v };
     this.ball.status = n.ball.s;
@@ -822,6 +844,26 @@ export class Game {
   /** Guest: the network delay to hide (game seconds), set from the link's estimate with each update. */
   private lagCap = 0;
 
+  /** Host: the link's one-way delay estimate (real seconds), set each frame. */
+  remoteDelay = 0;
+
+  /**
+   * Host: the same easing the guest has. The other player's hits arrive a network delay late, so
+   * while they're about to hit, the drawn ball eases up to that far behind (it no longer flies past
+   * their paddle and jumps back), and a correction glides out instead of snapping.
+   */
+  private hostView(realDt: number): void {
+    const k = Math.exp(-realDt * 14);
+    this.drawOffset = { x: this.drawOffset.x * k, y: this.drawOffset.y * k, z: this.drawOffset.z * k };
+    const remote = (['A', 'B'] as TeamId[]).find((t) => this.remoteAim[t]);
+    if (!remote) return;
+    const own: TeamId = remote === 'A' ? 'B' : 'A';
+    const ts = clockRate(this.cfg);
+    const cap = Math.max(0, Math.min(0.2, this.remoteDelay)) * ts;
+    if (this.remoteToHit(own)) this.remoteLag = Math.min(cap, this.remoteLag + realDt * ts * 0.45);
+    else this.remoteLag = Math.max(0, this.remoteLag - realDt * ts * 0.8);
+  }
+
   /** Guest: true while the other team is due to hit the ball (it has bounced their side, or they're tossing to serve). */
   private remoteToHit(own: TeamId): boolean {
     if (this.ball.status !== 'flying') return false;
@@ -946,9 +988,20 @@ export class Game {
 
   update(realDt: number, inputs: Record<TeamId, TeamInput>): void {
     if (this.rewindable && !this.replaying) {
+      this.hostView(realDt);
       for (const t of ['A', 'B'] as TeamId[]) {
         const inp = inputs[t];
-        if (inp.hit && inp.at !== undefined && inp.q !== undefined && this.time - inp.at > 0.004 && this.rewindHit(t, inp)) inputs = { ...inputs, [t]: { ...inp, hit: false } };
+        if (!(inp.hit && inp.at !== undefined && inp.q !== undefined && this.time - inp.at > 0.004)) continue;
+        const before = this.ballShown();
+        const wasFlying = this.ball.status === 'flying';
+        if (!this.rewindHit(t, inp)) continue;
+        inputs = { ...inputs, [t]: { ...inp, hit: false } };
+        // The late hit put the ball part way along its new flight: the drawn ball glides there
+        // from where it was shown (lag included) instead of jumping.
+        this.remoteLag = 0;
+        const p = this.ball.pos;
+        const d = { x: before.x - p.x, y: before.y - p.y, z: before.z - p.z };
+        this.drawOffset = wasFlying && this.ball.status === 'flying' && Math.hypot(d.x, d.y, d.z) < 2.6 ? d : { x: 0, y: 0, z: 0 };
       }
       this.history.push(this.snap());
       while (this.history.length && this.history[0].time < this.time - 0.6) this.history.shift();

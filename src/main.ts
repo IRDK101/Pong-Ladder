@@ -16,7 +16,7 @@ import { pickCup3D, renderGame3D, setSceneInset } from './render/renderer3d';
 import { isTyping, Keyboard } from './input/keyboard';
 import { isTouchDevice, TouchControls } from './input/touch';
 import { makeView, type View } from './render/renderer';
-import { mobileLayout, renderHud, setHudLeftHanded, setTouchHud } from './render/hud';
+import { mobileLayout, renderHud, setHudLeftHanded, setOnlineHud, setTouchHud } from './render/hud';
 import { setCameraZoom } from './render/camera';
 import { RulesScreen } from './ui/rules';
 import { CareerScreens } from './ui/career';
@@ -396,7 +396,7 @@ function startMatch(cfg: GameConfig, roster: Roster): void {
 }
 
 /** The live online match, if one is on: this device hosts (Team A) or mirrors it (Team B). */
-let online: { link: MatchLink; role: 'host' | 'guest'; otherName: string; otherPeer: string; settings: MatchSettings; lastNet: unknown; finalDone: boolean; left: boolean; otherElo: number; rankedDone: boolean } | null = null;
+let online: { link: MatchLink; role: 'host' | 'guest'; otherName: string; otherPeer: string; settings: MatchSettings; lastNet: unknown; finalDone: boolean; left: boolean; otherElo: number; rankedDone: boolean; logSent: number } | null = null;
 
 function onlineConfig(s: OnlineStart['settings'], role: 'host' | 'guest'): GameConfig {
   const cfg = menu.config(baseCfg);
@@ -432,20 +432,20 @@ function startOnline(o: OnlineStart): void {
   // A rematch replaces the match that just ended.
   if (online) void online.link.close();
   const link = new MatchLink(o.room, o.role, o.otherPeer, o.mid);
-  online = { link, role: o.role, otherName: o.otherName, otherPeer: o.otherPeer, settings: o.settings, lastNet: null, finalDone: false, left: false, otherElo: o.otherElo, rankedDone: false };
+  online = { link, role: o.role, otherName: o.otherName, otherPeer: o.otherPeer, settings: o.settings, lastNet: null, finalDone: false, left: false, otherElo: o.otherElo, rankedDone: false, logSent: 0 };
   if (host) {
     startMatch(cfg, roster);
     const g = game!;
     g.online = true;
     g.remoteAim.B = true;
     g.controlFrames = { A: cameraFrame(teamCamera(cfg, 'A', 16, 9)), B: cameraFrame(teamCamera(cfg, 'B', 16, 9)) };
-    g.messages.push({ text: `Online vs ${o.otherName}: you are Team A`, time: g.time });
+    g.messages.push({ text: `Online vs ${o.otherName}: you are Team A`, time: g.time, local: true });
   } else {
     overlay.hide();
     game = new Game(cfg, Math.random, roster);
     game.online = true;
     game.controlFrames = { A: cameraFrame(teamCamera(cfg, 'A', 16, 9)), B: cameraFrame(teamCamera(cfg, 'B', 16, 9)) };
-    game.messages.push({ text: `Online vs ${o.otherName}: you are Team B. Waiting for the host…`, time: 0 });
+    game.messages.push({ text: `Online vs ${o.otherName}: you are Team B. Waiting for the host…`, time: 0, local: true });
     record = null;
     cpus = { A: null, B: null };
     counted = {};
@@ -1370,6 +1370,8 @@ function frame(dt: number): void {
   const g = game!;
   sounds.watch(g, youTeam(g));
   online?.link.read();
+  // The HUD names the opponent by their corner, with the connection's ping.
+  setOnlineHud(online ? { me: online.role === 'host' ? 'A' : 'B', name: online.otherName, ping: online.link.rtt } : null);
   // A Ranked game decided: settle the ratings (once).
   if (online && g.engine.peek().phase === 'gameOver' && g.engine.peek().winner) settleRanked(g.engine.peek().winner === (online.role === 'host' ? 'A' : 'B'));
   // On the end screen the match is over: if they leave, say so there and let the player go back when ready.
@@ -1414,10 +1416,19 @@ function frame(dt: number): void {
       const local = mergeInputs(p1Keys(), keyboard.team('B'));
       const remote = online.link.hostInput(idleInput());
       if (online.link.input) g.aim.B = { ...online.link.input.aim };
+      // The guest tapped a cup for its penalty pick.
+      const cupPick = online.link.takeCup();
+      const picked = cupPick && g.engine.peek().penalty?.chooser === 'B' ? g.penaltyCups().find((c) => c.id === cupPick) : undefined;
+      if (picked) g.chooseCup(picked.team, picked.id);
       g.rewindable = true;
+      g.remoteDelay = online.link.delay;
       g.update(dt, { A: local, B: remote });
       const ph = g.engine.peek().phase;
-      online.link.sendState(g.netState(), performance.now(), remote.hit || local.hit, ph === 'rally' || ph === 'serveInFlight' || g.tossing);
+      // A hit, or any new rules call (a bounce, a cup hit, a sink, a fault), goes at once.
+      const calls = g.engine.log.length;
+      const news = remote.hit || local.hit || calls !== online.logSent;
+      online.logSent = calls;
+      online.link.sendState((pack) => g.netState(pack), performance.now(), news, ph === 'rally' || ph === 'serveInFlight' || g.tossing);
     } else g.update(dt, debugInputs ? debugInputs(g) : liveInputs(g));
     // A drill ends when its chances are used up (or the game ends): straight to its result.
     const drill = drillProgress(g);
@@ -1502,7 +1513,7 @@ function frame(dt: number): void {
       names: online ? { A: 'You', B: online.otherName } : { A: g.teamLine('A'), B: g.teamLine('B') },
       t: (performance.now() - gameOverAt) / 1000,
     });
-    if (online?.role === 'host') online.link.sendState(g.netState(), performance.now());
+    if (online?.role === 'host') online.link.sendState((pack) => g.netState(pack), performance.now());
     if (!ready) dropEndPresses();
     const go = ready && (anyPressed(['hit']) || takeEndClick());
     if (go && online) {
@@ -1806,12 +1817,19 @@ canvas.addEventListener('click', (e) => {
     // Against the CPU, the human can't make the CPU's penalty choice for it.
     const pen = game.engine.peek().penalty;
     if (pen && cpuLeads(game, pen.chooser)) return;
+    // Online, each device picks only for its own team; the guest's pick goes to the host (its own
+    // game is a mirror, so picking there changed nothing: a phone guest couldn't choose a cup).
+    if (online && pen && pen.chooser !== (online.role === 'host' ? 'A' : 'B')) return;
     const cup = pickCup3D(game, game.penaltyCups(), sx, sy);
-    if (cup) game.chooseCup(cup.team, cup.id);
+    if (!cup) return;
+    if (online?.role === 'guest') {
+      online.link.event('cup', { c: cup.id });
+      game.penaltyCursor = Math.max(0, game.penaltyCups().findIndex((c) => c.id === cup.id));
+    } else game.chooseCup(cup.team, cup.id);
   }
 });
 
-/** A short note over the game (sound on/off and the like), and the connection's ping while online. */
+/** A short note over the game (sound on/off and the like). (The ping lives in the HUD, by the opponent's name.) */
 let flashNote: { text: string; at: number } | null = null;
 function flash(text: string): void {
   flashNote = { text, at: performance.now() };
@@ -1819,17 +1837,6 @@ function flash(text: string): void {
 function drawToasts(): void {
   ctx.save();
   ctx.textBaseline = 'middle';
-  if (online && screen === 'playing' && online.link.rtt !== null) {
-    const ms = Math.round(online.link.rtt);
-    const col = ms < 120 ? theme.colors.good : ms < 250 ? theme.colors.gold : theme.colors.bad;
-    const label = `PING ${ms} ms`;
-    const w = pixelTypeWidth(label, 1) + 28;
-    ctx.fillStyle = 'rgba(10, 9, 8, 0.72)';
-    ctx.fillRect(12, 96, w, 18);
-    ctx.fillStyle = col;
-    ctx.fillRect(18, 102, 6, 6);
-    pxText(ctx, label, 30, 105, 1, INK.dim, 'left');
-  }
   if (flashNote) {
     const t = (performance.now() - flashNote.at) / 1000;
     if (t > 1.4) flashNote = null;

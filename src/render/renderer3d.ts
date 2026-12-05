@@ -1217,15 +1217,15 @@ function drawLabels(ctx: CanvasRenderingContext2D, theme: Theme, game: Game, vp:
       ctx.fill();
     }
   }
-  if (vp.team === 'B' || lastViewports.length > 1) {
+  // Split screen: each half says whose it is, at the foot of the divider (the corners belong to the
+  // team panels and key tags, the top middle to the referee). A single view (the online guest's,
+  // seen from Team B's end) has no tag: one stayed over the far cups all match.
+  const others = lastViewports.filter((o) => o !== vp);
+  if (others.length) {
     ctx.font = theme.fonts.label;
     ctx.textAlign = 'center';
-    // Split screen: at the foot of the divider (the corners belong to the team panels and key
-    // tags, the top middle to the referee). One view: top middle, under the referee's note.
-    const others = lastViewports.filter((o) => o !== vp);
     const ink = vp.team === 'A' ? c.teamA : c.teamB;
-    if (!others.length) pill(ctx, `Team ${vp.team} view`, vp.x + vp.w / 2, vp.y + theme.hudTop + 52, 'rgba(20,14,10,0.8)', ink);
-    else pill(ctx, `Team ${vp.team} view`, others.some((o) => o.x > vp.x) ? vp.x + vp.w - 80 : vp.x + 80, vp.y + vp.h - 25, 'rgba(20,14,10,0.8)', ink);
+    pill(ctx, `Team ${vp.team} view`, others.some((o) => o.x > vp.x) ? vp.x + vp.w - 80 : vp.x + 80, vp.y + vp.h - 25, 'rgba(20,14,10,0.8)', ink);
   }
   ctx.restore();
 }

@@ -132,6 +132,7 @@ export class OnlineScreen {
   private playing = false;
   /** Opponents' characters, remembered (a host's card drops its character while it plays). */
   private known = new Map<string, Character>();
+  private knownKey = new Map<string, string>();
   /** Challenges already announced (chime once per challenge). */
   private heard = new Set<string>();
   /** A new challenge came in (the chime has played): show it wherever the player is. */
@@ -172,9 +173,18 @@ export class OnlineScreen {
   private onLobby(): void {
     const lb = this.lobby;
     if (!lb) return;
+    // (On claude.ai the match shares this room, so this runs with every game update: a character is
+    // only unpacked again when it changed.)
     for (const p of lb.peers()) {
-      const c = !p.isMe && unpackChar(p.card.char);
-      if (c) this.known.set(p.peer, c);
+      if (p.isMe || !p.card.char) continue;
+      const ch = p.card.char;
+      const key = `${ch.c?.id}|${ch.c?.name}|${JSON.stringify(ch.c?.sprite?.parts ?? null)}|${ch.px?.d?.length ?? 0}|${ch.px?.pal?.join(',') ?? ''}`;
+      if (this.knownKey.get(p.peer) === key) continue;
+      const c = unpackChar(ch);
+      if (c) {
+        this.known.set(p.peer, c);
+        this.knownKey.set(p.peer, key);
+      }
     }
     // A new challenge for this player: a chime and a heads-up, once each.
     for (const p of lb.incoming()) {

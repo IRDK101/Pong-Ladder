@@ -88,9 +88,13 @@ export interface GuestInput {
   style: 0 | 1 | 2;
   aim: { x: number; y: number };
   /** Hits (with the timing seen on the guest's screen) and penalty-cup steps, numbered. */
-  ev: { n: number; k: 'hit' | 'nav'; q?: number | null; off?: number; at?: number; st?: 0 | 1 | 2; d?: -1 | 1 }[];
+  ev: { n: number; k: 'hit' | 'nav' | 'cup'; q?: number | null; off?: number; at?: number; st?: 0 | 1 | 2; d?: -1 | 1; c?: string }[];
   /** The guest's clock when it sent this (echoed back so it can measure the round trip). */
   ts?: number;
+  /** The host's last update stamp, plus how long the guest held it (the host measures the round trip too). */
+  echo?: number;
+  /** What this guest's game reads: 2 = packed cups in the host's updates (older games leave it out and get them whole). */
+  v?: number;
 }
 
 /** A character packed small enough for a presence card (hand-drawn pixels as a palette and one letter per pixel). */
@@ -300,11 +304,17 @@ export class MatchLink {
   /** Host: when the guest's latest input arrived (performance.now()). */
   private inputAt = 0;
   private lastEcho = -1;
-  /** Guest: the smoothed round trip to the host and back, in ms (null until measured). */
+  /** Guest: when the host's newest update arrived (performance.now()), to echo its stamp back. */
+  private netAt = 0;
+  /** The smoothed round trip to the other device and back, in ms (null until measured). Both sides measure it. */
   rtt: number | null = null;
-  /** Guest: how far behind the host's updates are when they arrive, in seconds (half the round trip). */
+  /** How far behind the other device's updates are when they arrive, in seconds (half the round trip). */
   get delay(): number {
     return this.rtt === null ? 0.06 : this.rtt / 2000;
+  }
+  /** Fold one round-trip sample into the smoothed estimate (kept sane). */
+  private sample(rtt: number): void {
+    if (rtt > 0 && rtt < 2000) this.rtt = this.rtt === null ? rtt : this.rtt * 0.8 + rtt * 0.2;
   }
   /** Re-check the opponent (also catches a timeout when the room is quiet). */
   read: () => void = () => {};
@@ -317,24 +327,31 @@ export class MatchLink {
   ) {
     const read = () => {
       const other = room.peers().find((p) => p.peer === this.otherPeer);
-      const pr = (other?.presence ?? {}) as { mid?: string; net?: NetState; inp?: GuestInput; final?: { xp: [string, number][] | Record<string, number>; st?: unknown } };
+      const pr = (other?.presence ?? {}) as { mid?: string; net?: NetState & { ts?: number }; inp?: GuestInput; final?: { xp: [string, number][] | Record<string, number>; st?: unknown } };
       if (!other || pr.mid !== this.mid) {
         // Once they've been in this match, leaving the room or the match ends it; never arriving times out.
         if (this.seen || Date.now() - this.since > 20000) this.gone = true;
         return;
       }
       this.seen = true;
-      if (role === 'guest' && pr.net) this.net = pr.net;
+      if (role === 'guest' && pr.net && pr.net !== this.net) {
+        this.net = pr.net;
+        this.netAt = performance.now();
+      }
       if (role === 'guest' && pr.final) this.final = { xp: Array.isArray(pr.final.xp) ? Object.fromEntries(pr.final.xp) : pr.final.xp, st: cleanStats(pr.final.st) };
       if (role === 'host' && pr.inp && pr.inp !== this.input) {
         this.input = pr.inp;
         this.inputAt = performance.now();
+        // The host's own round trip: its update stamp came back with how long the guest held it.
+        if (typeof pr.inp.echo === 'number' && pr.inp.echo !== this.lastEcho) {
+          this.lastEcho = pr.inp.echo;
+          this.sample(performance.now() - pr.inp.echo);
+        }
       }
       if (role === 'guest' && pr.net && typeof pr.net.echo === 'number' && pr.net.echo !== this.lastEcho) {
-        // Round trip = now − (when we sent it + how long the host held it). Smoothed, and kept sane.
+        // Round trip = now − (when we sent it + how long the host held it).
         this.lastEcho = pr.net.echo;
-        const rtt = performance.now() - pr.net.echo;
-        if (rtt > 0 && rtt < 2000) this.rtt = this.rtt === null ? rtt : this.rtt * 0.8 + rtt * 0.2;
+        this.sample(performance.now() - pr.net.echo);
       }
     };
     this.read = read;
@@ -360,13 +377,17 @@ export class MatchLink {
 
   /**
    * Host: publish the game state: ~30 times a second while the ball is in play,
-   * ~10 otherwise (it barely changes then, and this keeps the data use down).
+   * ~10 otherwise (it barely changes then, and this keeps the data use down), and
+   * at once when `force` (a hit, a rules call). The state is only built when it goes.
    */
-  sendState(n: NetState, now: number, force = false, live = true): void {
+  sendState(make: (packCups: boolean) => NetState, now: number, force = false, live = true): void {
     if (!force && now - this.sentAt < (live ? 33 : 100)) return;
     this.sentAt = now;
     const ts = this.input?.ts;
-    this.put({ net: typeof ts === 'number' ? { ...n, echo: +(ts + (now - this.inputAt)).toFixed(1) } : n });
+    // Cups go packed only to a guest whose game says it reads them (an older one gets them whole).
+    const n: NetState & { ts?: number } = { ...make((this.input?.v ?? 0) >= 2), ts: +now.toFixed(1) };
+    if (typeof ts === 'number') n.echo = +(ts + (now - this.inputAt)).toFixed(1);
+    this.put({ net: n });
   }
 
   /** Character ids aren't guaranteed to be presence keys, so XP travels as pairs. */
@@ -375,16 +396,25 @@ export class MatchLink {
     this.put({ final: { xp: Object.entries(xp).slice(0, 32), ...(st ? { st: round(st) } : {}) } });
   }
 
-  /** Guest: queue a hit (with the timing seen here) or a penalty-cup step. */
-  event(k: 'hit' | 'nav', extra: { q?: number | null; off?: number; at?: number; st?: 0 | 1 | 2; d?: -1 | 1 } = {}): void {
+  /** Guest: queue a hit (with the timing seen here), a penalty-cup step, or a tapped penalty cup (`c`). */
+  event(k: 'hit' | 'nav' | 'cup', extra: { q?: number | null; off?: number; at?: number; st?: 0 | 1 | 2; d?: -1 | 1; c?: string } = {}): void {
     this.evs = [...this.evs, { n: ++this.evN, k, ...extra }].slice(-6);
   }
 
+  /** Host: a penalty cup the guest tapped (once). */
+  private cup: string | null = null;
+  takeCup(): string | null {
+    const c = this.cup;
+    this.cup = null;
+    return c;
+  }
+
   /** Guest: publish keys, crosshair and recent events, ~30 times a second (hits go at once). */
-  sendInput(inp: Omit<GuestInput, 'ev' | 'ts'>, now: number, force = false): void {
+  sendInput(inp: Omit<GuestInput, 'ev' | 'ts' | 'echo' | 'v'>, now: number, force = false): void {
     if (!force && now - this.sentAt < 33) return;
     this.sentAt = now;
-    this.put({ inp: { ...inp, ev: this.evs, ts: +now.toFixed(1) } });
+    const hostTs = (this.net as (NetState & { ts?: number }) | null)?.ts;
+    this.put({ inp: { ...inp, ev: this.evs, ts: +now.toFixed(1), v: 2, ...(typeof hostTs === 'number' ? { echo: +(hostTs + (now - this.netAt)).toFixed(1) } : {}) } });
   }
 
   /** Host: the guest's TeamInput for this frame (new hits and steps fire once). */
@@ -404,6 +434,7 @@ export class MatchLink {
         // The style goes with the hit (a style key pressed for that one hit).
         if (e.st === 0 || e.st === 1 || e.st === 2) inp.style = e.st;
       } else if (e.k === 'nav' && (e.d === 1 || e.d === -1)) inp.nav = e.d;
+      else if (e.k === 'cup' && typeof e.c === 'string') this.cup = e.c.slice(0, 32);
     }
     return inp;
   }

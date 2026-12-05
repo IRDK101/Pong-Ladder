@@ -174,8 +174,10 @@ function makeRoom(db: Database, uid: string, path: string, me: string) {
   let listening = false;
   let failed = '';
   let prev = new Map<string, Peer>();
-  let frame = 0;
-  let writeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The card text each peer was last built from (so an unchanged card keeps its object). */
+  let prevRaw = new Map<string, string>();
+  let delivering = false;
+  let writeQueued = false;
   let writeWaiters: { ok: () => void; no: (e: unknown) => void }[] = [];
   let disconnectSet = false;
 
@@ -183,12 +185,15 @@ function makeRoom(db: Database, uid: string, path: string, me: string) {
     const list: Peer[] = [];
     const now = Date.now();
     const old = prev;
+    const oldRaw = prevRaw;
     const next = new Map<string, Peer>();
+    const nextRaw = new Map<string, string>();
     const add = (peer: string, by: string | null, p: Record<string, Json>, raw: string, t = now) => {
       const was = old.get(peer);
-      const same = was && JSON.stringify(was.presence) === raw && was.updatedAt === t;
+      const same = was && oldRaw.get(peer) === raw && was.updatedAt === t;
       const item: Peer = same ? was! : Object.freeze({ peer, by, isMe: by === uid, sameTab: peer === me, kind: 'viewer', guest: false, presence: Object.freeze(p), updatedAt: t });
       next.set(peer, item);
+      nextRaw.set(peer, raw);
       list.push(item);
     };
     add(me, uid, { ...mineObj }, JSON.stringify(mineObj), 1);
@@ -198,13 +203,18 @@ function makeRoom(db: Database, uid: string, path: string, me: string) {
     const left = [...old.values()].filter((p) => !next.has(p.peer));
     const updated = list.filter((p) => old.has(p.peer) && old.get(p.peer) !== p);
     prev = next;
+    prevRaw = nextRaw;
     snapshot = Object.freeze(list);
     return { peers: snapshot, joined, left, updated };
   };
+  // News is handed on as soon as it lands (once per burst: several changes in one task share a
+  // delivery). It used to wait for the next animation frame, which added up to a frame of delay to
+  // every match update, on both devices.
   const deliver = () => {
-    if (frame) return;
-    frame = requestAnimationFrame(() => {
-      frame = 0;
+    if (delivering) return;
+    delivering = true;
+    queueMicrotask(() => {
+      delivering = false;
       const change = build();
       if (!change.joined.length && !change.left.length && !change.updated.length) return;
       for (const h of handlers) h.fn(change);
@@ -220,8 +230,11 @@ function makeRoom(db: Database, uid: string, path: string, me: string) {
         snap.forEach((c) => {
           const v = c.val() as { by?: string; p?: string; t?: number } | null;
           if (!v || typeof v.p !== 'string' || !c.key) return;
+          // Every write in the room (our own too) brings the whole room again: a card whose text
+          // hasn't changed is not parsed again.
+          const was = others.get(c.key);
           try {
-            m.set(c.key, { by: typeof v.by === 'string' ? v.by : null, p: JSON.parse(v.p), raw: v.p, t: typeof v.t === 'number' ? v.t : 0 });
+            m.set(c.key, { by: typeof v.by === 'string' ? v.by : null, p: was && was.raw === v.p ? was.p : JSON.parse(v.p), raw: v.p, t: typeof v.t === 'number' ? v.t : 0 });
           } catch {
             /* skip a malformed card */
           }
@@ -254,7 +267,7 @@ function makeRoom(db: Database, uid: string, path: string, me: string) {
     }));
   };
   const flush = () => {
-    writeTimer = null;
+    writeQueued = false;
     const waiters = writeWaiters;
     writeWaiters = [];
     const empty = !Object.keys(mineObj).length;
@@ -288,7 +301,6 @@ function makeRoom(db: Database, uid: string, path: string, me: string) {
       handlers.clear();
       connHandlers.clear();
       listening = false;
-      if (writeTimer) clearTimeout(writeTimer);
       mineObj = {};
       await onDisconnect(mine).cancel().catch(() => {});
       await remove(mine).catch(() => {});
@@ -304,9 +316,15 @@ function makeRoom(db: Database, uid: string, path: string, me: string) {
       mineObj = next;
       listen();
       deliver();
+      // Written straight away (changes made together in one task go as one write). The callers
+      // pace themselves (a match sends ~30 times a second); a 33 ms hold here used to delay every
+      // match update by that much and fold every other one into the next.
       return new Promise<void>((ok, no) => {
         writeWaiters.push({ ok, no });
-        if (!writeTimer) writeTimer = setTimeout(flush, 33);
+        if (!writeQueued) {
+          writeQueued = true;
+          queueMicrotask(flush);
+        }
       });
     },
     peers: () => snapshot,

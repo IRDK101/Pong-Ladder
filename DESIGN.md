@@ -1917,3 +1917,62 @@ shades, visor, laurel), name colors and celebrations. My player shows them all,
 with how to earn the locked ones; wear one of each kind. Saved careers are
 checked on load, so only earned gear can be worn. Opponents and coaches never
 wear the player's gear.
+
+## Version 2.29 — Online: less lag, nothing over the cups
+
+Checked with two real browsers (a desktop and a phone in landscape, its CPU
+slowed 4x) playing over the Firebase emulators behind a proxy that adds
+40–65 ms each way.
+
+**Less lag.**
+- *Writes go at once.* The site's room held every presence write for 33 ms
+  before sending it, so each match update was 33 ms late, and the next one
+  (due about then) was folded into it: the guest got ~15 updates a second, not
+  30. Writes now go in the same task (changes made together still share one
+  write); the match link already paces itself.
+- *News is handed on at once.* Incoming room changes waited for the next
+  animation frame (up to a frame more on each side); they're now delivered
+  straight away, once per burst. A card whose text hasn't changed isn't parsed
+  again (every write brings the whole room back).
+- *Rules calls go at once.* The host sends an update the moment a rules call
+  happens (a bounce, a cup hit, a sink, a fault), as it already did for hits.
+- *Half the data.* Cups were half of every update and barely change; they now
+  travel packed (`packCups`: "id:x:y:s;…"), so an update is ~1.5 KB, not ~3 KB.
+  A guest says it reads packed cups (`v: 2` in its input); an older game gets
+  them whole. The host builds its state only when an update actually goes.
+- *The host's view glides too.* The guest already hid the network delay; the
+  host now does the same: while the guest is about to hit, the host's drawn
+  ball eases up to one network delay behind (so it no longer flies past the
+  guest's paddle and jumps back), and when the guest's late hit is replayed
+  (the rewind) the drawn ball glides onto its new flight instead of snapping.
+- *Both sides measure the ping.* The guest echoes the host's update stamp, so
+  the host knows the round trip (it needs it for the glide above).
+- On claude.ai (where the match shares the lobby room), the lobby no longer
+  unpacks every player's character with every game update.
+
+Measured on the test network with the phone slowed 4x: host → guest delay
+171 → 154 ms (137 ms with a full-speed phone; the network alone takes ~132 ms),
+updates reaching the guest 15 → ~23 a second, round trip 287 → ~265 ms, the
+phone's frames over 33 ms 2.4% → 1.5% (worst 83 → 50 ms). What's left is
+mostly the trip through the database server.
+
+**Bugs.**
+- A "Team B view" tag sat over the far cups all match on the guest's screen
+  (the split-screen tag, shown in the guest's single view). It's only shown in
+  split screen now.
+- The ping box was drawn at a fixed spot over the game, covering the phone's
+  Team A panel and the desktop team panel's edge. The ping now lives in the
+  HUD by the opponent: on a computer, their corner tag ("BOBBY ■ PING 80 MS"),
+  which replaces the "Team B: Arrows · Enter" key hint (wrong online, where
+  the other team is the other device; your corner shows your keys); on a
+  phone, their name plate in the side column.
+- The host's "you are Team A" greeting reached the guest's screen; each
+  device's greeting now stays on it (`Message.local`).
+- A phone guest couldn't pick a penalty cup: tapping changed only its own
+  mirror of the game, and touch has no cup-stepping. The tap now goes to the
+  host (a `cup` event), and each device can only pick for its own team (the
+  host could tap a cup during the guest's pick). The hint says whose pick it
+  is ("Your pick: tap a cup" or "<name> is picking a cup").
+
+`tests/online-link.test.ts` covers packed cups, both round trips, the tapped
+cup reaching the host, local greetings and the host's glide.

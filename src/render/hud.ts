@@ -42,6 +42,44 @@ export function mobileLayout(v: { width: number; height: number }): { side: numb
 /** Letter size for the referee's note (bigger in the phone layout, where the HUD is drawn shrunk). */
 let noteScale = 1;
 
+/** Online: the team this device plays, the opponent's name, and the link's round trip in ms (null until measured). */
+export interface OnlineHud {
+  me: TeamId;
+  name: string;
+  ping: number | null;
+}
+let onlineHud: OnlineHud | null = null;
+/** Set each frame (null off line): the opponent's corner then shows their name and the ping. */
+export function setOnlineHud(o: OnlineHud | null): void {
+  onlineHud = o;
+}
+const pingColor = (theme: Theme, ms: number | null) => (ms === null ? theme.colors.textDim : ms < 120 ? theme.colors.good : ms < 250 ? theme.colors.gold : theme.colors.bad);
+const pingText = (ms: number | null, long: boolean) => (ms === null ? (long ? 'PING --' : '--') : `${long ? 'PING ' : ''}${Math.round(ms)} MS`);
+const textWidth = (ctx: CanvasRenderingContext2D, t: string) => (canPixelType(t) ? pixelTypeWidth(t, 1) : ctx.measureText(t).width);
+
+/**
+ * The connection's ping beside a name: [name] [signal dot] [PING 80 MS], fitted to `w` (the name
+ * gives way first). Drawn centered on (cx, cy).
+ */
+function pingLine(ctx: CanvasRenderingContext2D, theme: Theme, name: string, ms: number | null, cx: number, cy: number, w: number, col: string): void {
+  ctx.font = theme.fonts.label;
+  let p = pingText(ms, true);
+  if (textWidth(ctx, p) + 60 > w) p = pingText(ms, false);
+  const pw = textWidth(ctx, p);
+  const nameW = Math.max(0, Math.min(textWidth(ctx, name), w - pw - 19));
+  const total = nameW + (nameW ? 8 : 0) + 11 + pw;
+  let x = Math.round(cx - total / 2);
+  if (nameW) {
+    pxText(ctx, name, x, cy, 1, flatInk(col), 'left', nameW, theme.fonts.label, col);
+    x += nameW + 8;
+  }
+  ctx.fillStyle = theme.colors.ink;
+  ctx.fillRect(x - 1, Math.round(cy) - 4, 8, 8);
+  ctx.fillStyle = pingColor(theme, ms);
+  ctx.fillRect(x, Math.round(cy) - 3, 6, 6);
+  pxText(ctx, p, x + 11, cy, 1, INK.dim, 'left');
+}
+
 export function renderHud(ctx: CanvasRenderingContext2D, theme: Theme, view: View, game: Game): void {
   resetHudBoxes();
   if (touchHud) return drawMobileHud(ctx, theme, view, game);
@@ -77,14 +115,16 @@ function drawMobileHud(ctx: CanvasRenderingContext2D, theme: Theme, view: View, 
     const px = x + (left ? 8 : 10);
     const pw = side - 18;
     drawColumnPanel(ctx, theme, game, team, st.cups[team], px, 8, pw, top - 14, cpuTeam, pen?.team === team ? pen.id : null);
-    // In the free space under the panel: who's playing for this team.
+    // In the free space under the panel: who's playing for this team (online, the opponent's
+    // plate also carries the connection's ping).
     const free = freeBelowPanel(view, team);
     const names = game.teamLine(team);
     if (names && free.h >= 22) {
       const ny = free.y + Math.min(free.h, 40) / 2;
       ctx.fillStyle = 'rgba(0,0,0,0.5)';
       ctx.fillRect(px + 4, ny - 10, pw - 8, 20);
-      pxText(ctx, names, px + pw / 2, ny, 1, INK.dim, 'center', pw - 16, theme.fonts.label, c.textDim);
+      if (onlineHud && onlineHud.me !== team) pingLine(ctx, theme, names, onlineHud.ping, px + pw / 2, ny, pw - 16, c.textDim);
+      else pxText(ctx, names, px + pw / 2, ny, 1, INK.dim, 'center', pw - 16, theme.fonts.label, c.textDim);
     }
   }
   // The middle: only the referee's latest call (it fades), scaled to the screen.
@@ -276,7 +316,10 @@ function drawHud(ctx: CanvasRenderingContext2D, theme: Theme, v: View, game: Gam
   const msg = game.messages[game.messages.length - 1];
   const age = msg ? game.time - msg.time : Infinity;
   const life = 3.2;
-  const penaltyHint = st.phase === 'penalty' ? (touchHud ? `Team ${st.penalty!.chooser}: tap a cup to pick it` : `Team ${st.penalty!.chooser}: aim keys pick a cup, hit key confirms (or click it)`) : '';
+  const how = touchHud ? 'tap a cup to pick it' : 'aim keys pick a cup, hit key confirms (or click it)';
+  const chooser = st.penalty?.chooser;
+  // Online it's you or them (the other device does their picking).
+  const penaltyHint = st.phase === 'penalty' && chooser ? (onlineHud ? (chooser === onlineHud.me ? `Your pick: ${how}` : `${onlineHud.name} is picking a cup`) : `Team ${chooser}: ${how}`) : '';
   // Routine calls (a good serve) aren't shown: the rule calls are.
   const note = penaltyHint || (msg && age < life && msg.kind !== 'goodServe' ? msg.text : '');
   if (note) {
@@ -296,15 +339,28 @@ function drawHud(ctx: CanvasRenderingContext2D, theme: Theme, v: View, game: Gam
     ctx.restore();
   }
   const coop = game.cfg.players.mode === 'coop';
-  // Keys in the bottom corners, when there is room beside the bar.
-  if (!touchHud && W > 2 * 230) {
-    ctx.font = theme.fonts.label;
-    const tag = (text: string, x: number, align: CanvasTextAlign, col: string) => {
-      const w = (canPixelType(text) ? pixelTypeWidth(text, 1) : ctx.measureText(text).width) + 16;
-      const x0 = align === 'left' ? x : x - w;
-      panel(ctx, theme, x0, v.height - M - 26, w, 26, col);
-      pxText(ctx, text, x0 + w / 2, v.height - M - 13, 1, flatInk(col), 'center', w - 8, theme.fonts.label, col);
-    };
+  ctx.font = theme.fonts.label;
+  const tag = (text: string, x: number, align: CanvasTextAlign, col: string) => {
+    const w = (canPixelType(text) ? pixelTypeWidth(text, 1) : ctx.measureText(text).width) + 16;
+    const x0 = align === 'left' ? x : x - w;
+    panel(ctx, theme, x0, v.height - M - 26, w, 26, col);
+    pxText(ctx, text, x0 + w / 2, v.height - M - 13, 1, flatInk(col), 'center', w - 8, theme.fonts.label, col);
+  };
+  if (!touchHud && onlineHud) {
+    // Online: the opponent's corner names them, with the ping (always: it's short); this player's
+    // corner has their keys (either set works), when they fit beside it.
+    const opp: TeamId = onlineHud.me === 'A' ? 'B' : 'A';
+    const oppLeft = opp === 'A';
+    const name = onlineHud.name.slice(0, 20);
+    const pw = Math.min(W - 2 * M, Math.max(150, textWidth(ctx, name) + textWidth(ctx, pingText(onlineHud.ping, true)) + 40));
+    const x0 = oppLeft ? M : W - M - pw;
+    const col = teamColor(theme, opp);
+    panel(ctx, theme, x0, v.height - M - 26, pw, 26, col);
+    pingLine(ctx, theme, name, onlineHud.ping, x0 + pw / 2, v.height - M - 13, pw - 16, col);
+    const keys = 'You: WASD or arrows · Space or Enter · Shift: fine aim';
+    if (textWidth(ctx, keys) + 16 + pw + 3 * M <= W) tag(keys, oppLeft ? W - M : M, oppLeft ? 'right' : 'left', teamColor(theme, onlineHud.me));
+  } else if (!touchHud && W > 2 * 230) {
+    // Keys in the bottom corners, when there is room beside the bar.
     if (game.cfg.players.mode === 'custom') {
       // Only the key sets someone is using.
       const used = (who: 'p1' | 'p2') => (['A', 'B'] as TeamId[]).some((t) => teamSpots(game.cfg).some((sd) => controllerOf(game.cfg, t, sd) === who));
