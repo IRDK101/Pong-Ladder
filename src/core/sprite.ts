@@ -1673,7 +1673,41 @@ export const SPRITE_ITEMS: Record<string, [number, number, string][]> = {
     ...[5, 6, 7, 8, 9, 10].map((x): [number, number, string] => [x, 1, '#e8b923']),
     [7, 1, '#d93b3b'],
   ],
+  // Career gear (Road to Masters).
+  sweatband: [...[4, 5, 6, 7, 8, 9, 10, 11].map((x): [number, number, string] => [x, 3, x === 4 || x === 11 ? '#a5231a' : '#e0392b']), [6, 3, '#ff7a6c'], [7, 3, '#f2f2f2'], [8, 3, '#f2f2f2']],
+  shades: [
+    [4, 5, '#0b0c0f'],
+    [5, 5, '#14161a'],
+    [6, 5, '#3a4a5c'],
+    [7, 5, '#0b0c0f'],
+    [8, 5, '#0b0c0f'],
+    [9, 5, '#14161a'],
+    [10, 5, '#3a4a5c'],
+    [11, 5, '#0b0c0f'],
+  ],
+  visor: [
+    ...[4, 5, 6, 7, 8, 9, 10, 11].map((x): [number, number, string] => [x, 2, '#f2f2f2']),
+    [4, 2, '#bdbdb6'],
+    [11, 2, '#bdbdb6'],
+    ...[10, 11, 12, 13].map((x): [number, number, string] => [x, 3, '#2a7ad9']),
+    [13, 3, '#1b5aa8'],
+  ],
+  laurel: [
+    [3, 3, '#2f7a33'],
+    [3, 2, '#3f9b43'],
+    [4, 1, '#4fae4f'],
+    [5, 0, '#5cc45c'],
+    [12, 3, '#2f7a33'],
+    [12, 2, '#3f9b43'],
+    [11, 1, '#4fae4f'],
+    [10, 0, '#5cc45c'],
+    [7, 0, '#ffd76a'],
+    [8, 0, '#e8b923'],
+  ],
 };
+
+/** Sprite items seen only from the front (the back view leaves them off). */
+const FRONT_ONLY = new Set(['goldChain', 'shades']);
 
 export function withItem(base: Sprite, itemId: string | null | undefined): Sprite {
   const item = itemId ? SPRITE_ITEMS[itemId] : undefined;
@@ -1701,11 +1735,11 @@ export function characterSprite(sprite: { parts: SpriteParts; pixels: Sprite | n
  * a hand-drawn or uploaded sprite is mirrored with its face covered in its own darkest color.
  */
 export function characterBackSprite(sprite: { parts: SpriteParts; pixels: Sprite | null }, itemId: string | null = null): Sprite {
-  if (!sprite.pixels) return composeSprite(sprite.parts, 'back', itemId === 'goldChain' ? null : itemId);
+  if (!sprite.pixels) return composeSprite(sprite.parts, 'back', itemId && FRONT_ONLY.has(itemId) ? null : itemId);
   const p = sprite.pixels;
   const out = p.pixels.slice();
   for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) out[y * p.w + x] = p.pixels[y * p.w + (p.w - 1 - x)];
-  return epx(withItem({ ...p, pixels: out }, itemId === 'goldChain' ? null : itemId));
+  return epx(withItem({ ...p, pixels: out }, itemId && FRONT_ONLY.has(itemId) ? null : itemId));
 }
 
 /** Nearest-color quantize RGBA image data (already scaled to the sprite size) into sprite pixels. */

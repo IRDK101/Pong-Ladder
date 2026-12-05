@@ -183,10 +183,14 @@ describe('pre-game menu', () => {
 
   it('career mode swaps the groups for Career, Match (table and speed) and More', () => {
     const m = new Menu();
-    m.careerInfo = () => ({ next: 'Freshman Fred', rung: 0, total: 12, level: 1, points: 0 });
+    m.careerInfo = () => ({ next: 'Freshman Fred', boss: false, chapter: 'Ch 1 · Pledge Night', rung: 0, total: 12, level: 1, points: 0, drills: '1 of 4 open · 0 medals' });
     m.career = true;
     expect(m.open).toBe('gCareer');
-    expect(m.rows().map((r) => r.id)).toEqual(['careerToggle', 'collection', 'gCareer', 'cNext', 'cLadder', 'cPlayer', 'gMatch', 'gMore']);
+    expect(m.rows().map((r) => r.id)).toEqual(['careerToggle', 'collection', 'gCareer', 'cNext', 'cLadder', 'cDrills', 'cPlayer', 'gMatch', 'gMore']);
+    expect(m.rows().find((r) => r.id === 'cLadder')!.value).toBe('Ch 1 · Pledge Night · 0/12');
+    m.focus('cDrills');
+    expect(m.activate()).toBe('careerDrills');
+    m.focus('cNext');
     expect(m.current).toBe('cNext');
     expect(m.activate()).toBe('careerNext');
     m.focus('collection');

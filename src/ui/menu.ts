@@ -129,7 +129,7 @@ export type OptionId = 'players' | 'cpu' | 'view' | 'table' | 'setting' | 'spot'
 /** Home-screen rows. Spot, Cups, Match, View and Ski collision are set on the Table and House rules screens. */
 /** The four home-screen groups (each a drop-down heading). */
 export type GroupId = 'gCareer' | 'gMatch' | 'gPlay' | 'gMore';
-export type RowId = GroupId | 'careerToggle' | 'cNext' | 'cLadder' | 'cPlayer' | 'players' | 'cpu' | 'table' | 'speed' | 'rules' | 'mobile' | 'playingAs' | 'collection' | 'quick' | 'daily' | 'draft' | 'online' | 'characters' | 'account' | 'leaderboard' | 'help' | 'settings' | 'install';
+export type RowId = GroupId | 'careerToggle' | 'cNext' | 'cLadder' | 'cDrills' | 'cPlayer' | 'players' | 'cpu' | 'table' | 'speed' | 'rules' | 'mobile' | 'playingAs' | 'collection' | 'quick' | 'daily' | 'draft' | 'online' | 'characters' | 'account' | 'leaderboard' | 'help' | 'settings' | 'install';
 /** Rows that open a drop-down list of their values. */
 export type DropId = 'players' | 'cpu';
 
@@ -163,7 +163,7 @@ const SETTING_ROW = CHOICES.findIndex((c) => c.id === 'setting');
 const SPOT_ROW = CHOICES.findIndex((c) => c.id === 'spot');
 const choiceIndex = (id: RowId | OptionId) => CHOICES.findIndex((c) => c.id === id);
 
-export type MenuAction = 'draft' | 'quick' | 'daily' | 'online' | 'leaderboard' | 'pickTable' | 'pickCharacters' | 'rules' | 'toggleMobile' | 'careerToggle' | 'careerNext' | 'careerLadder' | 'careerPlayer' | 'collection' | 'characters' | 'account' | 'help' | 'settings' | 'install' | 'backup' | null;
+export type MenuAction = 'draft' | 'quick' | 'daily' | 'online' | 'leaderboard' | 'pickTable' | 'pickCharacters' | 'rules' | 'toggleMobile' | 'careerToggle' | 'careerNext' | 'careerLadder' | 'careerDrills' | 'careerPlayer' | 'collection' | 'characters' | 'account' | 'help' | 'settings' | 'install' | 'backup' | null;
 
 export interface MenuRow {
   id: RowId;
@@ -207,7 +207,7 @@ const FREE_GROUPS: Group[] = [
 ];
 /** Road to Masters: the career, the table it's played on, and the rest. */
 const CAREER_GROUPS: Group[] = [
-  { id: 'gCareer', title: 'CAREER', ids: ['cNext', 'cLadder', 'cPlayer'] },
+  { id: 'gCareer', title: 'CAREER', ids: ['cNext', 'cLadder', 'cDrills', 'cPlayer'] },
   // No Speed row: the ball's pace is set by how far up the road you are.
   { id: 'gMatch', title: 'MATCH', ids: ['table'] },
   { id: 'gMore', title: 'MORE', ids: ['account', 'leaderboard', 'help', 'settings', 'mobile'] },
@@ -218,7 +218,7 @@ const GROUP_IDS: GroupId[] = ['gCareer', 'gMatch', 'gPlay', 'gMore'];
 const isGroup = (id: RowId): id is GroupId => (GROUP_IDS as RowId[]).includes(id);
 
 /** Row heights (design pixels). */
-const ROW_H: Partial<Record<RowId, number>> = { cNext: 48, cLadder: 36, cPlayer: 36, players: 30, cpu: 30, playingAs: 46, table: 46, speed: 46, rules: 42, quick: 44, daily: 44, draft: 44, online: 44, characters: 28, account: 28, leaderboard: 28, help: 28, settings: 28, install: 28, mobile: 30 };
+const ROW_H: Partial<Record<RowId, number>> = { cNext: 48, cLadder: 36, cDrills: 36, cPlayer: 36, players: 30, cpu: 30, playingAs: 46, table: 46, speed: 46, rules: 42, quick: 44, daily: 44, draft: 44, online: 44, characters: 28, account: 28, leaderboard: 28, help: 28, settings: 28, install: 28, mobile: 30 };
 
 /** Each Mode choice's player mode (see Menu.modeNow). */
 const MODE_OF = new Map<number, GameConfig['players']['mode']>();
@@ -693,8 +693,9 @@ export class Menu {
     const info = this.careerInfo?.();
     if (info) {
       all.push(
-        { id: 'cNext', label: 'Next match', value: info.next, action: 'careerNext' },
-        { id: 'cLadder', label: 'The ladder', value: `${info.rung} of ${info.total} beaten`, action: 'careerLadder', picker: true },
+        { id: 'cNext', label: info.boss ? 'Boss battle' : 'Next match', value: info.next, action: 'careerNext' },
+        { id: 'cLadder', label: 'The ladder', value: `${info.chapter} · ${info.rung}/${info.total}`, action: 'careerLadder', picker: true },
+        { id: 'cDrills', label: 'Training', value: info.drills, action: 'careerDrills', picker: true },
         { id: 'cPlayer', label: 'My player', value: `Lv ${info.level}${info.points ? ` · ${info.points} point${info.points === 1 ? '' : 's'} to spend` : ''}`, action: 'careerPlayer', picker: true },
       );
     }
@@ -718,7 +719,7 @@ export class Menu {
   /** Show the Get the app card (not in the installed app). */
   appVisible: () => boolean = () => false;
   /** The career at a glance (null without a career save). */
-  careerInfo: () => { next: string; rung: number; total: number; level: number; points: number } | null = () => null;
+  careerInfo: () => { next: string; boss: boolean; chapter: string; rung: number; total: number; level: number; points: number; drills: string } | null = () => null;
   /** Career mode was on when the settings were saved (put back once the account says it's allowed). */
   careerWanted = false;
   /** Career mode: the home screen shows the career instead of free play. */
@@ -741,7 +742,7 @@ export class Menu {
   groupSummary(id: GroupId): string {
     if (id === 'gCareer') {
       const info = this.careerInfo?.();
-      return info ? `Next: ${info.next}` : 'Start your career';
+      return info ? `${info.boss ? 'BOSS' : 'Next'}: ${info.next}` : 'Start your career';
     }
     if (id === 'gMatch' && this.career) return `${this.optionValue('table')} · ball speed rises up the road`;
     if (id === 'gMatch') {
@@ -1877,8 +1878,10 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
       return;
     }
     if (row.id === 'cNext') {
-      // The career's big button: the next match on the ladder.
-      drawPixelType(ctx, `${on ? '▶ ' : ''}NEXT MATCH`, r.x + 16, mid, short ? 2 : 3, on ? INK.dark : { top: '#fff6c8', bottom: '#ffb000', outline: c.ink, shadow: 'rgba(0,0,0,0.6)' });
+      // The career's big button: the next match on the ladder (in red when it's a chapter's boss).
+      const boss = row.label === 'Boss battle';
+      const ink = boss ? { top: '#ffd0c8', bottom: '#ff4a3a', outline: c.ink, shadow: 'rgba(0,0,0,0.6)' } : { top: '#fff6c8', bottom: '#ffb000', outline: c.ink, shadow: 'rgba(0,0,0,0.6)' };
+      drawPixelType(ctx, `${on ? '▶ ' : ''}${boss ? 'BOSS BATTLE' : 'NEXT MATCH'}`, r.x + 16, mid, short ? 2 : 3, on ? INK.dark : ink);
       pxText(ctx, `vs ${row.value ?? ''}`, r.x + r.w - 14, mid, short ? 1 : 2, on ? INK.dark : INK.cream, 'right', r.w * 0.48);
       return;
     }
@@ -2423,7 +2426,7 @@ export const HELP: [string, string][] = [
   ['Modes', '2v2 head-to-head (split screen gives each team its own camera), or 2v2 same team vs the CPU (WASD = left teammate, arrows = right). 1v1: one player a side makes every hit and serves from alternating halves. Custom line-up: in Players, set each spot to P1 (WASD), P2 (arrows) or the CPU, in any mix (a CPU partner, three CPUs, or CPUs only to watch). 2v2 with a CPU partner: you and a CPU teammate against two CPUs.'],
   ['Settings', 'Sound volume (M mutes at any time), how fast the aim marker moves, full screen (F), and Back up / restore. Also on the pause card.'],
   ['Table', 'Table & cups opens a screen with four tabs: the table design, the cups (clear, red or blue party cup, wine glass), the drink, and where in the basement the table stands. Cups and drink only change how your screen looks.'],
-  ['Career', 'Road to Masters (in development): the Career mode switch on the home screen starts a career with a character of your own who begins with 1 in every stat. The ladder is every character in the game, weakest first with the starred Masters at the top: beat each one to climb and unlock them as a teammate. The CPU gets sharper and the ball faster as you climb. Matches give career XP, every level gives 2 stat points to spend in My player, and levels unlock tables, cups, drinks and settings for career matches. Free play keeps everything open.'],
+  ['Career', 'Road to Masters (in development): the Career mode switch on the home screen starts a career with a character of your own who begins with 1 in every stat. The ladder is every character in the game, weakest first with the starred Masters at the top: beat each one to climb and unlock them as a teammate. The CPU gets sharper and the ball faster as you climb. The road is split into chapters, each ending in a boss battle: the chapter’s last opponent in boss form, with a sharper CPU, a faster ball and +1 to every stat. Beat a boss to finish its chapter and win big: XP, extra stat points and career gear (sprite items, name colors and celebrations) to wear in My player. Training holds four drills (timing, aim, spin and saves) against a coach; bronze, silver and gold medals give XP, and a first gold gives stat points and gear of its own. Matches give career XP, every level gives 2 stat points to spend in My player, and levels unlock tables, cups, drinks and settings for career matches. Free play keeps everything open.'],
   ['Moon', 'Table & cups → Setting → Moon takes the table to the lunar surface: everyone plays in a spacesuit, and the ball has the moon\u2019s gravity (a sixth of Earth\u2019s), so it floats higher on the same arcs. The moon\u2019s clock runs faster and its timing windows are tighter, so moon hits are harder than on Earth. Settings are where the table is set up (Zetement, the basement, or the Moon), each with its own spots. Works online too: pick it as the Setting when you challenge someone.'],
   ['Mobile', 'Mobile mode (the switch in More, or Settings) gives touch controls: drag the AIM pad to move the marker, tap HIT as the rings meet, and keep dragging as you hit for spin. The game is always landscape: hold the phone upright and it is drawn sideways, so just turn the phone. It offers the modes one person can play on one device: 1v1 vs CPU and 2v2 with a CPU partner, plus Draft and Online matches. Auto turns it on for phones and tablets; Settings can put the aim pad on the right for left-handed play.'],
   ['Rules', 'Mode and CPU level (Noob to Master) open lists of every choice. Match holds the speed bar and More rules (the cup formation, single game or best of 3, the view and ski collision).'],

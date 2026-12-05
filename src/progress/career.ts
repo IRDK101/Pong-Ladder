@@ -35,6 +35,23 @@ export interface CareerSave {
   mate?: string;
   played: number;
   won: number;
+  /** Chapters finished (boss beaten, rewards given), counted from the first. */
+  chapters?: number;
+  /** Extra stat points, from chapter bosses and drill golds. */
+  bonus?: number;
+  /** Each training drill's best score (see progress/drills.ts). */
+  drills?: Record<string, number>;
+  /** Career gear earned (ids from CAREER_GEAR). */
+  gear?: string[];
+  /** The career gear the career character has on. */
+  wear?: CareerWear;
+}
+
+/** What the career character wears: one of each kind of career gear, or none. */
+export interface CareerWear {
+  spriteItem: string | null;
+  nameColor: string | null;
+  celebration: string | null;
 }
 
 /** Stat points each new career level gives. */
@@ -62,7 +79,7 @@ export function careerStats(save: CareerSave): Stats {
 }
 
 export function pointsLeft(save: CareerSave): number {
-  const earned = (careerLevel(save.xp).level - 1) * POINTS_PER_LEVEL;
+  const earned = (careerLevel(save.xp).level - 1) * POINTS_PER_LEVEL + (save.bonus ?? 0);
   const used = STAT_KEYS.reduce((a, k) => a + (save.spent[k] ?? 0), 0);
   return Math.max(0, earned - used);
 }
@@ -77,14 +94,16 @@ export function spendPoint(save: CareerSave, k: StatKey): CareerSave {
 export function careerCharacter(save: CareerSave): Character | null {
   const c = unpackChar(save.char);
   if (!c) return null;
-  return { ...c, stats: careerStats(save), master: false };
+  const w = save.wear;
+  const cosmetics = { ...c.cosmetics, badges: [], spriteItem: w?.spriteItem ?? null, nameColor: w?.nameColor ?? null, celebration: w?.celebration ?? null };
+  return { ...c, stats: careerStats(save), master: false, cosmetics };
 }
 
 export function newCareer(char: Character, now = new Date()): CareerSave {
   const spent = {} as Record<StatKey, number>;
   for (const k of STAT_KEYS) spent[k] = 0;
   const c: Character = { ...structuredClone(char), stats: careerStats({ spent } as CareerSave), master: false, passives: [] };
-  return { v: 1, startedAt: now.toISOString(), char: packChar(c), xp: 0, spent, beaten: 0, beatenIds: [], tutorialDone: false, played: 0, won: 0 };
+  return { v: 1, startedAt: now.toISOString(), char: packChar(c), xp: 0, spent, beaten: 0, beatenIds: [], tutorialDone: false, played: 0, won: 0, chapters: 0, bonus: 0, drills: {}, gear: [], wear: { spriteItem: null, nameColor: null, celebration: null } };
 }
 
 /** Replace the career character's look and name (stats stay the career's). */
@@ -105,7 +124,29 @@ export function cleanCareer(raw: unknown): CareerSave | null {
   // 2.20 saves only counted wins against the stand-in ladder: those become its first ids.
   if (!Array.isArray(r.beatenIds) && num(r.beaten) > 0) ids = Array.from({ length: Math.min(LADDER.length, num(r.beaten)) }, (_, i) => `career-opp-${i}`);
   const mate = typeof r.mate === 'string' && ids.includes(r.mate) ? r.mate : undefined;
-  return { v: 1, startedAt: typeof r.startedAt === 'string' ? r.startedAt : new Date().toISOString(), char: r.char, xp: num(r.xp), spent, beaten: Math.max(ids.length, num(r.beaten)), beatenIds: ids, tutorialDone: r.tutorialDone === true || num(r.played) > 0, played: num(r.played), won: num(r.won), ...(mate ? { mate } : {}) };
+  const gear = Array.isArray(r.gear) ? [...new Set(r.gear.filter((x): x is string => typeof x === 'string' && GEAR_IDS.has(x)))] : [];
+  const drills: Record<string, number> = {};
+  if (r.drills && typeof r.drills === 'object') for (const [k, v] of Object.entries(r.drills)) if (typeof v === 'number' && Number.isFinite(v)) drills[k] = Math.max(0, Math.min(1000, v));
+  const worn = (kind: GearKind, v: unknown) => (typeof v === 'string' && gear.includes(v) && GEAR.get(v)?.kind === kind ? v : null);
+  const wear: CareerWear = { spriteItem: worn('spriteItem', r.wear?.spriteItem), nameColor: worn('nameColor', r.wear?.nameColor), celebration: worn('celebration', r.wear?.celebration) };
+  return {
+    v: 1,
+    startedAt: typeof r.startedAt === 'string' ? r.startedAt : new Date().toISOString(),
+    char: r.char,
+    xp: num(r.xp),
+    spent,
+    beaten: Math.max(ids.length, num(r.beaten)),
+    beatenIds: ids,
+    tutorialDone: r.tutorialDone === true || num(r.played) > 0,
+    played: num(r.played),
+    won: num(r.won),
+    ...(mate ? { mate } : {}),
+    chapters: Math.min(50, num(r.chapters)),
+    bonus: Math.min(200, num(r.bonus)),
+    drills,
+    gear,
+    wear,
+  };
 }
 
 // ------------------------------------------------------------------ unlocks
@@ -199,6 +240,8 @@ export function opponentCharacter(i: number, base: Character): Character {
     hitStyles: [...DEFAULT_HIT_STYLES],
     sprite: { parts: { ...base.sprite.parts, ...o.parts }, pixels: null },
     passives: [],
+    // Their own look: none of the career player's gear.
+    cosmetics: { nameColor: null, badges: [], spriteItem: null, celebration: null },
   };
 }
 
@@ -297,6 +340,8 @@ export interface CareerResult {
   unlocked: CareerUnlock[];
   /** Beat the ladder opponent you were facing (and moved up). */
   climbed: boolean;
+  /** Chapters this result finished, with what each gave (their XP is in `xp`). */
+  chapters: { chapter: Chapter; reward: ChapterReward }[];
 }
 
 /** XP for a career match: something for playing, more for winning, a little per cup sunk, more higher up the road (height 0–1). */
@@ -304,12 +349,15 @@ export function careerMatchXp(won: boolean, cupsSunk: number, height: number): n
   return Math.round((30 + (won ? 50 : 0) + cupsSunk * 4) * (1 + Math.max(0, Math.min(1, height)) * 1.1));
 }
 
-/** A career match's result against `opp` (the rung played): XP, levels, unlocks, and the character beaten. */
-export function applyCareerResult(save: CareerSave, won: boolean, cupsSunk: number, opp: { id: string; height: number }): CareerResult {
-  const xp = careerMatchXp(won, cupsSunk, opp.height);
-  const before = careerLevel(save.xp).level;
+/**
+ * A career match's result against `opp` (the rung played): XP, levels, unlocks, the character
+ * beaten, and (with the road at hand) any chapter that win finished, with its rewards.
+ */
+export function applyCareerResult(save: CareerSave, won: boolean, cupsSunk: number, opp: { id: string; height: number; boss?: boolean }, ladder: readonly Rung[] = []): CareerResult {
+  // A boss gives half as much again for the match itself (the chapter's reward comes on top).
+  const xp = Math.round(careerMatchXp(won, cupsSunk, opp.height) * (opp.boss ? 1.5 : 1));
   const climbed = won && !save.beatenIds.includes(opp.id);
-  const next: CareerSave = {
+  const played: CareerSave = {
     ...save,
     xp: save.xp + xp,
     played: save.played + 1,
@@ -317,7 +365,159 @@ export function applyCareerResult(save: CareerSave, won: boolean, cupsSunk: numb
     beaten: climbed ? save.beaten + 1 : save.beaten,
     beatenIds: climbed ? [...save.beatenIds, opp.id] : save.beatenIds,
   };
-  const after = careerLevel(next.xp).level;
-  const unlocked = CAREER_UNLOCKS.filter((u) => u.level > before && u.level <= after);
-  return { save: next, xp, levelsGained: after - before, unlocked, climbed };
+  const ch = claimChapters(played, ladder);
+  return withLevels(save, ch.save, xp + ch.xp, { climbed, chapters: ch.done });
+}
+
+/** The XP, levels and unlocks between two saves (the `xp` shown is passed in). */
+export function withLevels<T extends object>(before: CareerSave, after: CareerSave, xp: number, extra: T): { save: CareerSave; xp: number; levelsGained: number; unlocked: CareerUnlock[] } & T {
+  const a = careerLevel(before.xp).level;
+  const b = careerLevel(after.xp).level;
+  return { save: after, xp, levelsGained: b - a, unlocked: CAREER_UNLOCKS.filter((u) => u.level > a && u.level <= b), ...extra };
+}
+
+// ------------------------------------------------------------------ chapters
+
+/**
+ * The road in chapters, all in the basement: the everyday characters split into a few
+ * chapters of about five, weakest first, then the Masters as the last one. Each chapter
+ * ends with its strongest character as a boss battle: a sharper CPU, a faster ball and
+ * +1 to every stat. Beating a boss finishes the chapter and gives its rewards.
+ */
+export interface Chapter {
+  index: number;
+  title: string;
+  blurb: string;
+  /** First and last rung on the road (the last is the boss), inclusive. */
+  from: number;
+  to: number;
+  masters: boolean;
+}
+
+export const CHAPTER_NAMES: { title: string; blurb: string }[] = [
+  { title: 'Pledge Night', blurb: 'Your first night downstairs. Learn the table.' },
+  { title: 'Rush Week', blurb: 'Word is out. The regulars want a look at you.' },
+  { title: 'Homecoming', blurb: 'The alumni are back, and they still remember how.' },
+  { title: 'Winter Carnival', blurb: 'Cold outside, a packed basement, long rallies.' },
+  { title: 'Green Key', blurb: 'Spring weekend. Everyone brings their best game.' },
+  { title: 'Senior Week', blurb: 'The last stop before the Masters.' },
+];
+export const MASTERS_CHAPTER = { title: 'The Masters', blurb: 'The starred legends of the basement, and the end of the road.' };
+
+export function careerChapters(ladder: readonly Rung[]): Chapter[] {
+  const n = ladder.length;
+  if (!n) return [];
+  const m = ladder.findIndex((r) => r.char.master);
+  const plain = m < 0 ? n : m;
+  const out: Chapter[] = [];
+  if (plain) {
+    const k = Math.max(1, Math.min(CHAPTER_NAMES.length, Math.round(plain / 5)));
+    const base = Math.floor(plain / k);
+    const extra = plain % k;
+    let at = 0;
+    for (let i = 0; i < k; i++) {
+      // Any rungs left over go to the later (harder) chapters.
+      const size = base + (i >= k - extra ? 1 : 0);
+      out.push({ index: i, ...CHAPTER_NAMES[i], from: at, to: at + size - 1, masters: false });
+      at += size;
+    }
+  }
+  if (plain < n) out.push({ index: out.length, ...MASTERS_CHAPTER, from: plain, to: n - 1, masters: true });
+  return out;
+}
+
+export function chapterOf(chapters: readonly Chapter[], rung: number): Chapter | null {
+  return chapters.find((c) => rung >= c.from && rung <= c.to) ?? null;
+}
+
+/** The rung is its chapter's boss (the last one in it). */
+export function isBoss(chapters: readonly Chapter[], rung: number): boolean {
+  return chapters.some((c) => c.to === rung);
+}
+
+const CPU_ORDER: Difficulty[] = ['noob', 'easy', 'medium', 'hard', 'master'];
+
+/** A rung played as a boss battle: a sharper CPU, a faster ball, and +1 to every stat. */
+export function bossRung(r: Rung): Rung {
+  const stats = {} as Stats;
+  for (const k of STAT_KEYS) stats[k] = Math.min(STAT_MAX, (r.char.stats[k] ?? 1) + 1);
+  return { ...r, cpu: CPU_ORDER[Math.min(CPU_ORDER.length - 1, CPU_ORDER.indexOf(r.cpu) + 1)], speedStep: Math.min(12, r.speedStep + 1), char: { ...r.char, stats } };
+}
+
+export interface ChapterReward {
+  xp: number;
+  /** Bonus stat points. */
+  points: number;
+  /** Career gear ids. */
+  gear: string[];
+}
+
+/** What finishing a chapter gives: a lot of XP, stat points, and career gear. */
+export function chapterReward(ch: Chapter, chapters: readonly Chapter[]): ChapterReward {
+  if (ch.masters) return { xp: 600, points: 5, gear: GEAR_LIST.filter((g) => g.from === 'masters').map((g) => g.id) };
+  const everyday = chapters.filter((c) => !c.masters);
+  const last = ch.index === everyday.length - 1;
+  // The last everyday chapter also gives any chapter gear the road was too short to reach.
+  const gear = GEAR_LIST.filter((g) => typeof g.from === 'number' && (g.from === ch.index || (last && g.from > ch.index))).map((g) => g.id);
+  return { xp: 150 + 75 * ch.index, points: 3, gear };
+}
+
+/** Give the rewards of every chapter now finished (all its rungs beaten), in order. */
+export function claimChapters(save: CareerSave, ladder: readonly Rung[]): { save: CareerSave; xp: number; done: { chapter: Chapter; reward: ChapterReward }[] } {
+  const chapters = careerChapters(ladder);
+  const done: { chapter: Chapter; reward: ChapterReward }[] = [];
+  let s = save;
+  let xp = 0;
+  for (const ch of chapters.slice(s.chapters ?? 0)) {
+    if (ladder.some((r, i) => i >= ch.from && i <= ch.to && !rungBeaten(s, r))) break;
+    const reward = chapterReward(ch, chapters);
+    xp += reward.xp;
+    s = { ...s, xp: s.xp + reward.xp, chapters: ch.index + 1, bonus: (s.bonus ?? 0) + reward.points, gear: [...new Set([...(s.gear ?? []), ...reward.gear])] };
+    done.push({ chapter: ch, reward });
+  }
+  return { save: s, xp, done };
+}
+
+// ------------------------------------------------------------------ career gear
+
+/**
+ * Career gear: cosmetics only the career character can earn, from chapter bosses
+ * (`from` is the chapter's index, or the Masters) and drill golds (a drill id).
+ * Sprite items are in core/sprite.ts; name colors and celebrations in the theme.
+ */
+export type GearKind = 'spriteItem' | 'nameColor' | 'celebration';
+export interface Gear {
+  id: string;
+  kind: GearKind;
+  name: string;
+  from: number | 'masters' | `drill:${string}`;
+}
+export const GEAR_LIST: Gear[] = [
+  { id: 'sweatband', kind: 'spriteItem', name: 'Sweatband', from: 0 },
+  { id: 'ember', kind: 'celebration', name: 'Ember sink celebration', from: 1 },
+  { id: 'shades', kind: 'spriteItem', name: 'Shades', from: 2 },
+  { id: 'frost', kind: 'celebration', name: 'Frost sink celebration', from: 3 },
+  { id: 'visor', kind: 'spriteItem', name: 'Visor', from: 4 },
+  { id: 'bossRed', kind: 'nameColor', name: 'Boss Red name', from: 5 },
+  { id: 'laurel', kind: 'spriteItem', name: 'Laurel wreath', from: 'masters' },
+  { id: 'champion', kind: 'nameColor', name: 'Champion name', from: 'masters' },
+  { id: 'goldRain', kind: 'celebration', name: 'Gold rain sink celebration', from: 'masters' },
+  { id: 'metronome', kind: 'nameColor', name: 'Metronome Lime name', from: 'drill:timing' },
+  { id: 'bullseye', kind: 'nameColor', name: 'Bullseye Orange name', from: 'drill:aim' },
+  { id: 'spiral', kind: 'celebration', name: 'Spiral sink celebration', from: 'drill:spin' },
+  { id: 'steel', kind: 'nameColor', name: 'Steel name', from: 'drill:saves' },
+];
+const GEAR = new Map(GEAR_LIST.map((g) => [g.id, g]));
+const GEAR_IDS = new Set(GEAR.keys());
+export const gearById = (id: string): Gear | undefined => GEAR.get(id);
+/** The gear a training drill's first gold gives. */
+export const drillGear = (id: string): string[] => GEAR_LIST.filter((g) => g.from === `drill:${id}`).map((g) => g.id);
+
+/** Put on (or, if it's on, take off) a piece of career gear the career has earned. */
+export function toggleGear(save: CareerSave, id: string): CareerSave {
+  const g = GEAR.get(id);
+  if (!g || !(save.gear ?? []).includes(id)) return save;
+  const wear: CareerWear = { spriteItem: null, nameColor: null, celebration: null, ...save.wear };
+  wear[g.kind] = wear[g.kind] === id ? null : id;
+  return { ...save, wear };
 }

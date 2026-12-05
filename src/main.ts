@@ -20,7 +20,8 @@ import { mobileLayout, renderHud, setHudLeftHanded, setTouchHud } from './render
 import { setCameraZoom } from './render/camera';
 import { RulesScreen } from './ui/rules';
 import { CareerScreens } from './ui/career';
-import { applyCareerResult, careerCharacter, careerLadder, careerLevel, careerLineup, careerUnlocked, newCareer, nextRung, nextUnlock, opponentCharacter, pointsLeft, POINTS_PER_LEVEL, withLook, type Rung } from './progress/career';
+import { applyCareerResult, bossRung, careerChapters, careerCharacter, careerLadder, careerLevel, careerLineup, careerUnlocked, chapterOf, isBoss, newCareer, nextRung, nextUnlock, opponentCharacter, pointsLeft, POINTS_PER_LEVEL, rungBeaten, withLook, type Chapter, type ChapterReward, type Rung } from './progress/career';
+import { applyDrillResult, drillById, drillTally, DRILLS, medalFor, type DrillId, type DrillTally } from './progress/drills';
 import { HELP, SETTINGS, SPEED_MID, SPEED_STEPS, speedStepOf, Menu, drawEndScreen, drawHelp, drawMenu, menuLayout, rowRect, type MenuAction, type MenuExtras, type MenuKind } from './ui/menu';
 import { playerLevel } from './progress/unlocks';
 import { characterSprite } from './core/sprite';
@@ -46,7 +47,7 @@ import { cleanDailyBest, dailyLine, dailyOpponent, dailyScore, dailySetup, dayKe
 import { AIM_PACE, cleanPrefs, DEFAULT_PREFS, PREFS_KEY, SettingsScreen, toggleFullscreen, type Prefs } from './ui/settings';
 import { CharacterPicker, loadSelection, mySlots, otherPinnedFor, otherSlots, pinnedFor, playersLabel, SELECTION_KEY, TablePicker } from './ui/picker';
 import { showBackup } from './ui/backup';
-import { drawTutorialTip, tutorialTip } from './ui/tutorial';
+import { drawDrillPanel, drawTutorialTip, tutorialTip } from './ui/tutorial';
 import { appHint, applyUpdate, isApp, setupApp, showInstall, watchForUpdates } from './app/install';
 import { localPoint, stageSize, tryLockLandscape, updateStage } from './app/stage';
 import { hasTrackedPlayers, showSummary } from './ui/summary';
@@ -171,7 +172,21 @@ menu.careerInfo = () => {
   const road = careerRoad();
   const k = nextRung(s, road);
   const done = road.length > 0 && road.every((r) => s.beatenIds.includes(r.id));
-  return { next: !s.tutorialDone ? 'Tutorial' : k < 0 ? '—' : `${road[k].char.name}${done ? ' (again)' : ''}`, rung: s.beaten, total: road.length, level: careerLevel(s.xp).level, points: pointsLeft(s) };
+  const chapters = careerChapters(road);
+  const ch = k >= 0 ? chapterOf(chapters, k) : null;
+  const lv = careerLevel(s.xp).level;
+  const medals = DRILLS.filter((d) => s.drills?.[d.id] !== undefined && medalFor(d, s.drills[d.id])).length;
+  const open = DRILLS.filter((d) => lv >= d.level).length;
+  return {
+    next: !s.tutorialDone ? 'Tutorial' : k < 0 ? '—' : `${road[k].char.name}${done ? ' (again)' : ''}`,
+    boss: !!s.tutorialDone && k >= 0 && !done && isBoss(chapters, k),
+    chapter: done ? 'Road complete' : ch ? `Ch ${ch.index + 1} · ${ch.title}` : '—',
+    rung: s.beaten,
+    total: road.length,
+    level: lv,
+    points: pointsLeft(s),
+    drills: `${open} of ${DRILLS.length} open · ${medals} medal${medals === 1 ? '' : 's'}`,
+  };
 };
 // The player's picks (table, characters, team), remembered in this browser.
 const selection = loadSelection(kv.getItem(SELECTION_KEY));
@@ -337,6 +352,8 @@ if (location.hash === '#debug') {
     parts: PART_OPTIONS,
     run: (a: MenuAction) => runMenuAction(a),
     setInputs: (fn: typeof debugInputs) => (debugInputs = fn),
+    /** The career's screens and road (for screenshots of its panels). */
+    career: () => ({ screens: careerScreens, road: careerRoad(), chapters: careerChapters(careerRoad()), open: openPanel }),
     cpu: (team: TeamId, level: Difficulty) => new CpuController(team, level, Math.random),
     newCharacter,
   };
@@ -367,7 +384,7 @@ function startMatch(cfg: GameConfig, roster: Roster): void {
   else game.controlFrames = { A: frameFor('A'), B: frameFor('A') };
   cpus = {
     A: cfg.players.mode === 'custom' && anyCpu(cfg, 'A') ? new CpuController('A', cfg.players.cpu, Math.random) : null,
-    B: cfg.players.mode === 'coop' || (cfg.players.mode === 'custom' && anyCpu(cfg, 'B')) ? new CpuController('B', cfg.players.cpu, Math.random) : null,
+    B: cfg.players.mode === 'coop' || (cfg.players.mode === 'custom' && anyCpu(cfg, 'B')) ? new CpuController('B', cfg.players.cpu, Math.random, cfg.drill ? drillById(cfg.drill)?.coach.tune : undefined) : null,
   };
   record = newMatchRecord(cfg);
   counted = {};
@@ -904,6 +921,8 @@ const careerScreens = new CareerScreens(overlay, account, {
     leaveCareer();
     toMenu('Career deleted.');
   },
+  drill: (id) => startDrill(id),
+  drills: () => openPanel(() => careerScreens.showDrills()),
 }, () => careerRoad());
 /** The free-play cup look, put aside while a career shows only its unlocked cups and drinks. */
 let freeLook: ReturnType<typeof cupLook> | null = null;
@@ -1003,7 +1022,7 @@ function startTutorial(): void {
   cfg.tutorial = true;
   startMatch(cfg, quickRoster([me, coach], 1, Math.random, { 'A-left': me, 'A-right': me, 'B-left': coach, 'B-right': coach }));
 }
-function startCareerMatch(): void {
+function startCareerMatch(fight = false): void {
   const s = account.career;
   const me = s && careerCharacter(s);
   if (!s || !me) return toMenu();
@@ -1011,7 +1030,12 @@ function startCareerMatch(): void {
   const road = careerRoad();
   const rung = nextRung(s, road);
   if (rung < 0) return toMenu();
-  const step = road[rung];
+  // A chapter's last rung is its boss battle: first a look at the boss and what beating them gives.
+  const chapters = careerChapters(road);
+  const boss = isBoss(chapters, rung) && !rungBeaten(s, road[rung]);
+  const ch = chapterOf(chapters, rung);
+  if (boss && ch && !fight) return openPanel(() => careerScreens.showBossIntro(road[rung], ch, () => startCareerMatch(true)));
+  const step = boss ? bossRung(road[rung]) : road[rung];
   const opp = { ...step.char, id: step.id };
   const cfg = menu.config(baseCfg);
   // With a teammate picked it's 2v2: you and them (a CPU as sharp as this rung's) against the
@@ -1030,10 +1054,60 @@ function startCareerMatch(): void {
     applyMoon(cfg, false);
     cfg.venue = 'saints';
   }
-  cfg.career = { rung, opp: step.id, height: step.height };
+  cfg.career = { rung, opp: step.id, height: step.height, ...(boss ? { boss: true } : {}) };
   if (mate && oppMate) startMatch(cfg, quickRoster([me, mate, opp, oppMate], 2, Math.random, { 'A-left': me, 'A-right': mate, 'B-left': opp, 'B-right': oppMate }));
   else startMatch(cfg, quickRoster([me, opp], 1, Math.random, { 'A-left': me, 'A-right': me, 'B-left': opp, 'B-right': opp }));
+  if (boss && ch) game?.messages.push({ text: `Boss battle: ${opp.name}, ${ch.title} · boss form`, time: 0 });
 }
+/** Chapters a boss win just finished, shown (with their rewards) after the match. */
+let chapterNews: { chapter: Chapter; reward: ChapterReward }[] | null = null;
+
+/** A training drill: you against the drill's coach, 1v1 in the basement, at the drill's pace. */
+function startDrill(id: DrillId): void {
+  const s = account.career;
+  const me = s && careerCharacter(s);
+  const d = drillById(id);
+  if (!s || !me || !d) return toMenu();
+  const coach = { ...opponentCharacter(0, me), id: `career-drill-${d.id}`, name: d.coach.name, stats: { ...d.coach.stats } };
+  const cfg = menu.config(baseCfg);
+  cfg.teamSize = 1;
+  cfg.players = { mode: 'coop', cpu: d.coach.cpu, mySide: 'A' };
+  cfg.matchFormat = 'single';
+  cfg.formation = 'tree';
+  cfg.view = 'behindA';
+  if (!careerUnlocked(s, 'table', cfg.design)) cfg.design = 'plain';
+  if (cfg.moon) {
+    applyMoon(cfg, false);
+    cfg.venue = 'saints';
+  }
+  const pace = SPEED_STEPS[d.speedStep];
+  cfg.physics.timeScale = pace.timeScale;
+  cfg.hitting.windowScale = pace.window;
+  cfg.drill = d.id;
+  drillNow = null;
+  startMatch(cfg, quickRoster([me, coach], 1, Math.random, { 'A-left': me, 'A-right': me, 'B-left': coach, 'B-right': coach }));
+  game?.messages.push({ text: `${d.name}: ${d.how}`, time: 0 });
+}
+/** The drill being played: its tally so far (worked out again whenever the log grows). */
+let drillNow: { logLength: number; tally: DrillTally } | null = null;
+function drillProgress(g: Game): DrillTally | null {
+  const d = g.cfg.drill ? drillById(g.cfg.drill) : undefined;
+  if (!d) return null;
+  if (!drillNow || drillNow.logLength !== g.engine.log.length) drillNow = { logLength: g.engine.log.length, tally: drillTally(d, g.engine.log) };
+  return drillNow.tally;
+}
+/** The drill's chances are used up (or the game ended): give its XP and medals, and show how it went. */
+function finishDrill(g: Game, t: DrillTally): void {
+  const d = drillById(g.cfg.drill!);
+  const s = account.career;
+  drillNow = null;
+  if (!d || !s) return toMenu();
+  const res = applyDrillResult(s, d, t.score);
+  account.setCareer(res.save);
+  replay.clear();
+  openPanel(() => careerScreens.showDrillResult(d, t.score, res, () => startDrill(d.id)));
+}
+
 /** A career match ended: its XP, levels and unlocks, and climbing the ladder. */
 function recordCareer(g: Game): void {
   const s = account.career;
@@ -1048,12 +1122,14 @@ function recordCareer(g: Game): void {
   }
   const won = g.engine.peek().winner === 'A';
   const sinks = lastStats?.A.sinks ?? 0;
-  const res = applyCareerResult(s, won, sinks, { id: g.cfg.career.opp, height: g.cfg.career.height });
+  const res = applyCareerResult(s, won, sinks, { id: g.cfg.career.opp, height: g.cfg.career.height, boss: g.cfg.career.boss }, careerRoad());
   account.setCareer(res.save);
   const opp = g.participant({ team: 'B', side: 'left' }).name || 'them';
   const real = !g.cfg.career.opp.startsWith('career-opp-');
   const bits = [`Road to Masters: +${res.xp} XP`];
-  if (res.climbed) bits.push(real ? `you beat ${opp}: unlocked as a teammate!` : `you beat ${opp}!`);
+  if (res.climbed) bits.push(g.cfg.career.boss ? `BOSS BEATEN: ${opp}!` : real ? `you beat ${opp}: unlocked as a teammate!` : `you beat ${opp}!`);
+  for (const d of res.chapters) bits.push(`${d.chapter.title} complete: +${d.reward.points} stat points`);
+  if (res.chapters.length) chapterNews = res.chapters;
   if (res.levelsGained) bits.push(`LEVEL ${careerLevel(res.save.xp).level}! +${res.levelsGained * POINTS_PER_LEVEL} stat points`);
   if (res.unlocked.length) bits.push(`unlocked ${res.unlocked.map((u) => u.name).join(', ')}`);
   xpNote = bits.join(' · ');
@@ -1190,6 +1266,8 @@ function runMenuAction(action: MenuAction): void {
       return startCareerMatch();
     case 'careerLadder':
       return openPanel(() => careerScreens.showLadder());
+    case 'careerDrills':
+      return openPanel(() => careerScreens.showDrills());
     case 'careerPlayer':
       return openPanel(() => careerScreens.showPlayer());
     case 'help':
@@ -1341,6 +1419,12 @@ function frame(dt: number): void {
       const ph = g.engine.peek().phase;
       online.link.sendState(g.netState(), performance.now(), remote.hit || local.hit, ph === 'rally' || ph === 'serveInFlight' || g.tossing);
     } else g.update(dt, debugInputs ? debugInputs(g) : liveInputs(g));
+    // A drill ends when its chances are used up (or the game ends): straight to its result.
+    const drill = drillProgress(g);
+    if (drill?.done) {
+      finishDrill(g, drill);
+      return;
+    }
     if (!online && !g.cfg.tutorial) replay.record(g);
     if (g.engine.peek().phase === 'gameOver') {
       recordGame();
@@ -1372,6 +1456,11 @@ function frame(dt: number): void {
   if (shown !== g) drawReplayBadge(ctx, view, nowMs < replayTo);
   // The tutorial: Coach's tip for this moment.
   if (g.cfg.tutorial && screen === 'playing') drawTutorialTip(ctx, view.width, view.height, tutorialTip(g, touch.enabled), touch.enabled);
+  if (g.cfg.drill && screen === 'playing') {
+    const d = drillById(g.cfg.drill);
+    const t = drillProgress(g);
+    if (d && t) drawDrillPanel(ctx, view.width, view.height, d, t, touch.enabled);
+  }
   // While the replay plays on its own, the end card waits; a press skips to it.
   if (ending && nowMs < replayTo) {
     if (nowMs > replayFrom + 250 && (anyPressed(['hit']) || takeEndClick())) {
@@ -1503,6 +1592,11 @@ function dropEndPresses(): void {
 }
 /** Leave the match end screen: the match summary (XP for tracked players), else the menu. */
 function leaveMatchEnd(): void {
+  if (chapterNews) {
+    const news = chapterNews;
+    chapterNews = null;
+    return openPanel(() => careerScreens.showChapterDone(news, () => leaveMatchEnd()));
+  }
   if (record && hasTrackedPlayers(record)) {
     const rec = record;
     openPanel(() => showSummary(overlay, store, baseCfg, rec, () => toMenu()));

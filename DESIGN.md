@@ -1850,3 +1850,70 @@ The changes:
 - The game canvas is opaque, so the browser doesn't blend it with the page.
 
 Left column follow-up: on landscape screens the title, Career mode, Get the app and Collection keep small fixed gaps (16 px wide, 10 px phone) and the stack is centered in the column, level with the groups on the right, instead of stretching to the top and bottom. On wide screens the "click the game" note gets its own line above the keys legend.
+
+## Version 2.28 — Always-reachable timing, a faster moon, career chapters and training
+
+**Every ball has a sweet spot.** Each incoming ball's contact moment is
+planned along its path: the ball is played forward on its own until it can no
+longer be returned (a second bounce on the hitter's side, a bounce back, or the
+floor). The moment is the top of its bounce when that's in reach, with a few
+frames of warning and the green over before the ball dies; otherwise (a ball
+flying long or past the hitter, a saved ball already falling) it is the moment
+the ball is easiest to reach. The plan is made again after a cup is hit and
+after a save's bounce. The window is never smaller than one whose green lasts
+MIN_GREEN (0.04 s of real time, about two frames) at the current pace, so hard
+shots can be very quick to time but are never impossible. Ordinary balls keep
+the windows they had. The CPU and the timing cue follow the same plan, and
+ball speeds count as Earth speeds when sizing a window.
+
+**Moon.** Low gravity stays; the moon's clock runs 1.6x faster than Earth's at
+the same Speed setting (`physics.pace`, read through `clockRate`), with windows
+1.25x Earth's in game seconds. In real time that's about Earth's Fast at the
+moon's Normal: less waiting between hits and a tight window.
+
+**Basement.** A cached table top was being drawn at the wrong spot (the ghost
+table behind the bar); fixed. Doors have a dark casing, pale trim, raised
+panels, a kick plate and a brass knob; the exit is a steel door with a wired
+glass window, push bar and a lit EXIT sign. The fridges behind the bar have
+doors with handles, a freezer seam, a badge and a grille.
+
+**Title and icon.** A bigger zeta with PONG and ZIMULATOR closer together
+(the letter art is unchanged). The app icon is the tree of cups on the plain
+brown table, drawn with the game's own renderers (`node
+scripts/make-icons.cjs`); the offline cache name is renewed so installs pick
+it up.
+
+**Road to Masters: chapters and boss battles.** The everyday part of the road
+is split into chapters of about five rungs (Pledge Night, Rush Week,
+Homecoming, Winter Carnival, Green Key, Senior Week, as many as the roster
+fills), then The Masters. All in the basement, with the existing characters.
+A chapter's last rung is its boss: the same character in boss form, with the
+CPU one tier sharper, the ball one speed step faster and +1 to every stat
+(capped at 10). Before a boss match a card shows the boss's boosted stats and
+the chapter's prize, with Fight, Train first or Back. Boss wins give 1.5x XP,
+and finishing a chapter (every rung in it beaten) gives its reward once:
+150 + 75 per chapter XP, 3 stat points and a piece of career gear (The
+Masters: 600 XP, 5 points, the laurel, the Champion name color and the gold
+rain celebration). A short road gives the leftover gear with its last
+everyday chapter, so every piece can be earned. The ladder shows chapter
+headers with their prize and marks boss rungs; the home screen's career bar
+reads "Boss battle" when one is next.
+
+**Training drills.** Four drills against a coach, 1v1 on the tree, each at
+its own pace, opened at career levels 1, 2, 4 and 6:
+- *Sweet Spot* (timing): twelve hits; Perfect 2, Good 1.
+- *Sharpshooter* (aim): twelve shots; a sink 3, a cup hit 1.
+- *Spin Doctor* (spin): twelve spinning balls; 1 for countering the spin
+  (back on top, top on back, sidespin the other way) and 1 for a clean return.
+- *Last Line* (saves): five shots on your cups; 1 per save.
+Medals (bronze, silver, gold) are set from CPU calibration runs. A run gives
+XP by score, a new medal adds 40/60/100 XP, and a first gold gives 2 stat
+points and the drill's own gear (a name color, or the spiral celebration).
+Drills are scored from the match log, so they need no special game rules; the
+coach is a normal CPU with a few tuning overrides (`CpuController`'s `tune`).
+
+**Career gear.** Thirteen pieces in three kinds: sprite items (sweatband,
+shades, visor, laurel), name colors and celebrations. My player shows them all,
+with how to earn the locked ones; wear one of each kind. Saved careers are
+checked on load, so only earned gear can be worn. Opponents and coaches never
+wear the player's gear.

@@ -55,8 +55,10 @@ export class CpuController {
     readonly team: TeamId,
     difficulty: Difficulty,
     private rng: () => number,
+    /** Changes to the level's habits (a training drill's coach, say). */
+    tune: Partial<CpuLevel> = {},
   ) {
-    this.level = CPU_LEVELS[difficulty];
+    this.level = { ...CPU_LEVELS[difficulty], ...tune };
   }
 
   private gauss(): number {

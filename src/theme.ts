@@ -339,12 +339,23 @@ export const theme = {
     iceBlue: '#8fd8ff',
     hotPink: '#ff6fb5',
     gold: '#ffd76a',
+    // Career gear.
+    bossRed: '#ff5a4a',
+    champion: '#7ee0a0',
+    metronome: '#c6f25a',
+    bullseye: '#ff8f3a',
+    steel: '#a9c4dc',
   } as Record<string, string>,
   /** Celebration particle palettes (cosmetic rewards). */
   celebrations: {
     confetti: ['#ff6a5c', '#6aa0ff', '#ffe066', '#8fe388', '#ff6fb5'],
     greenFlare: ['#00693e', '#2fb36b', '#f2f2f2'],
     fireworks: ['#ffd76a', '#ff9a3c', '#fffaf0', '#ff6a5c'],
+    // Career gear.
+    ember: ['#ff5a2a', '#ff9a3c', '#ffd76a', '#8a1c0e'],
+    frost: ['#e6f6ff', '#9fd8ff', '#5aa8e6', '#ffffff'],
+    goldRain: ['#ffd76a', '#e8b923', '#fff3c4', '#7ee0a0'],
+    spiral: ['#b47cff', '#ff6fb5', '#6ad6ff', '#f2e6ff'],
   } as Record<string, string[]>,
   fonts: {
     // Jersey 10 (narrow, crisp at small sizes): about a quarter larger than the old Pixelify sizes, same widths.

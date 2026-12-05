@@ -12,7 +12,8 @@ import { otherTeam, playerKey, type Cup, type PlayerId, type Side, type TeamId }
 // ---------------------------------------------------------------- events in
 
 export type RulesEvent =
-  | { type: 'hit'; player: PlayerId; peak: number; style?: string; timing?: number }
+  /** `counter`: the ball had spin on it, and the hit put the opposite spin on (true) or didn't (false). */
+  | { type: 'hit'; player: PlayerId; peak: number; style?: string; timing?: number; counter?: boolean }
   | { type: 'bounce'; x: number; y: number }
   | { type: 'cupContact'; team: TeamId; cupId: string }
   | { type: 'sink'; team: TeamId; cupId: string }

@@ -120,8 +120,10 @@ export interface GameConfig {
   design: TableDesign;
   /** Moon mode: the table stands on the moon (lunar gravity, everyone in spacesuits). */
   moon?: boolean;
-  /** A Road to Masters match: which ladder opponent it's against. */
-  career?: { rung: number; opp: string; height: number };
+  /** A Road to Masters match: which ladder opponent it's against (and whether it's a chapter's boss battle). */
+  career?: { rung: number; opp: string; height: number; boss?: boolean };
+  /** A career training drill (its id, see progress/drills.ts): the match ends when the drill does. */
+  drill?: string;
   /** The career's tutorial match: slow, with the coach's tips on screen. */
   tutorial?: boolean;
   /** The daily challenge: the day it's for (YYYY-MM-DD). */

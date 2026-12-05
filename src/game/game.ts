@@ -1126,13 +1126,14 @@ export class Game {
     // The spin pair: the ball's spin, then the spin of the return ("Countered backspin").
     const pair = spinPair(this.incomingSpin, spin);
     if (pair && this.feedback) this.feedback.label = `${timingLabel(q, off, w <= 0)} · ${pair}`;
+    const counter = counters(this.incomingSpin, spin);
     this.incomingSpin = spinOf(this.cfg, shot.fx);
     this.resetBallTracking();
     this.incomingPower = stats.power;
     // Launch first: if the engine ends the rally on the hit (a low hit), the ball goes straight back to the server.
     this.ball.launch(from, shot.vel, shot.fx);
     this.markHit(player);
-    this.dispatch({ type: 'hit', player, peak: shot.peak, style: style.id, timing: q });
+    this.dispatch({ type: 'hit', player, peak: shot.peak, style: style.id, timing: q, ...(counter === null ? {} : { counter }) });
   }
 
   private resetBallTracking(): void {
@@ -1206,9 +1207,20 @@ export function spinPair(inc: IncomingSpin | null, ret: SpinChoice | null): stri
   const low = a.toLowerCase();
   if (!ret) return `${a} ball`;
   const mine = SPIN_LABELS[ret.type];
-  if ((a === 'Backspin' && ret.type === 'top') || (a === 'Topspin' && ret.type === 'back')) return `Countered ${low}`;
+  if (counters(inc, ret)) return `Countered ${low}`;
   if (mine === a) return `More ${low}`;
   return `${mine} on ${low}`;
+}
+
+/**
+ * Whether a return's spin counters the ball's: backspin on topspin (and the other way), or
+ * sidespin the other way. Null when the ball has little spin.
+ */
+export function counters(inc: IncomingSpin | null, ret: SpinChoice | null): boolean | null {
+  if (!inc || !incomingName(inc)) return null;
+  if (!ret) return false;
+  if (Math.abs(inc.top) >= Math.abs(inc.side)) return inc.top > 0 ? ret.type === 'back' : ret.type === 'top';
+  return ret.type === 'side' && Math.sign(ret.dir) === -Math.sign(inc.side);
 }
 
 function withSpin(label: string, q: number | null, spin: SpinChoice | null): string {

@@ -386,6 +386,31 @@ export function injectStyles(theme: Theme): void {
   #ui .ladder-rung .card-stats, #ui .ladder-rung .statline { max-width: 320px; }
   #ui .ladder-rung.master:not(.beaten) { background: linear-gradient(90deg, rgba(255, 196, 64, 0.12), transparent 60%); }
   #ui .ladder-rung.master b { color: ${c.gold}; }
+  #ui .ladder-rung.boss { border-color: #e0483a; background: linear-gradient(90deg, rgba(224, 72, 58, 0.16), transparent 65%); }
+  #ui .ladder-rung.boss .rung-tag { border-color: #e0483a; color: #ff8a7a; }
+  #ui .ladder-rung.boss.beaten .rung-tag { border-color: ${c.good}; color: ${c.good}; }
+  #ui .chapter-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; justify-content: space-between; margin: 14px 0 2px; padding: 8px 12px; border-left: 4px solid ${c.gold}; background: rgba(255, 196, 64, 0.07); }
+  #ui .chapter-head h2 { margin: 0; }
+  #ui .chapter-head.done { border-left-color: ${c.good}; }
+  #ui .chapter-head.locked { opacity: 0.6; border-left-color: ${c.uiEdge}; }
+  #ui .chapter-head .prize { font-size: 13px; color: ${c.textDim}; }
+  #ui .drill-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+  #ui .drill-card { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; }
+  #ui .drill-card.locked { opacity: 0.55; }
+  #ui .drill-card .trains { font-family: ${PIXEL_CAPS}; font-size-adjust: none; font-size: 11px; color: ${c.teal}; }
+  #ui .medals { display: flex; gap: 6px; flex-wrap: wrap; font-size: 13px; }
+  #ui .medal { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 2px solid ${c.uiEdge}; opacity: 0.55; }
+  #ui .medal.got { opacity: 1; }
+  #ui .medal.bronze.got { border-color: #c9824a; color: #f0b080; }
+  #ui .medal.silver.got { border-color: #b9c2cc; color: #e6edf4; }
+  #ui .medal.gold.got { border-color: ${c.gold}; color: ${c.gold}; }
+  #ui .gear-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; }
+  #ui .gear-grid button { text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; }
+  #ui .gear-grid button .how { font-family: ${PIXEL_BODY}; font-size: 12px; color: ${c.textDim}; letter-spacing: 0; }
+  #ui .gear-grid button.on, #ui .gear-grid button.on:hover:not(:disabled) { background: ${c.button}; color: ${c.text}; box-shadow: inset 0 0 0 3px ${c.teal}; }
+  #ui .gear-grid button.on .how { color: ${c.teal}; }
+  #ui .reward-list { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 10px; padding-left: 0; list-style: none; font-size: 17px; }
+  #ui .reward-list li::before { content: '▶ '; color: ${c.gold}; }
   #ui .install-steps { margin: 4px 0 8px; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; font-size: 16px; }
   #ui .install-steps li::marker { color: ${c.gold}; font-family: ${PIXEL_CAPS}; font-size-adjust: none; }
   #ui .career-mates { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
