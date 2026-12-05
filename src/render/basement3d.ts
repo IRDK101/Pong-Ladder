@@ -362,7 +362,7 @@ function paintBasement(theme: Theme, cfg: GameConfig, cam: Camera, venue: Venue,
     });
   }
   // The fridges stand behind the bar counter, so they always go first.
-  things.push({ d: depth({ x: 0.3, y: ROW_Y, z: 0 }) + 50, draw: () => FRIDGES.forEach((f) => xbox(b, cam, xf, f.x0, f.y0, floorZ, f.x1, f.y1, floorZ + f.h, R.fridgeTop, R.fridge, R.fridgeDark)) });
+  things.push({ d: depth({ x: 0.3, y: ROW_Y, z: 0 }) + 50, draw: () => FRIDGES.forEach((f, i) => drawFridge(b, theme, cam, xf, f, floorZ, i === 0)) });
   things.push({ d: depth({ x: BAR.x1, y: ROW_Y, z: 0 }), draw: () => drawBar(b, theme, cam, xf, floorZ) });
   things.push({ d: depth({ x: (STAGE.x0 + STAGE.x1) / 2, y: STAGE.y0, z: 0 }) + 50, draw: () => drawStage(b, theme, cam, xf, floorZ) });
   things.push({ d: depth({ x: 8.1, y: 0.4, z: 0 }), draw: () => drawChair(b, theme, cam, xf, 7.9, 0.12, floorZ) });
@@ -444,7 +444,7 @@ function drawWallDressing(b: CanvasRenderingContext2D, theme: Theme, cam: Camera
   // Orange corner on the bench side with the FARGO '23 door; KCAO painted beside it.
   wallShape(b, cam, B, rectPts(0, tB(7.5), floorZ, ceilZ), R.accentRed, 0.003);
   drawDoor(b, theme, cam, B, 0.4, 1.15, floorZ);
-  wallText(b, cam, B, "FARGO ’23", small, R.scratch, 0.4, 1.15, floorTop(2.08), floorTop(2.18), 0.008);
+  wallText(b, cam, B, "FARGO ’23", small, R.scratch, 0.4, 1.15, floorTop(2.12), floorTop(2.22), 0.008);
   wallText(b, cam, B, 'Buzz\nBuzz', small, R.signInk, 1.25, 1.65, floorTop(1.7), floorTop(2.0), 0.008);
   wallText(b, cam, B, 'KCAO', 'bold 26px sans-serif', R.paintBlue, tB(7.4), tB(6.75), floorTop(0.6), floorTop(1.1));
   wallText(b, cam, B, 'ZETA PSI. YOU DO YOU.', hand, R.paintWhite, tB(7.4), tB(6.55), h0 + 0.05, h1);
@@ -536,21 +536,88 @@ function drawWallDressing(b: CanvasRenderingContext2D, theme: Theme, cam: Camera
 
   // --------------------------------------------------------- door wall
   wallText(b, cam, D, '& dignity. Honor your brotherhood with all your actions. And fight as though immortal, for history will make you so.', 'bold 16px sans-serif', R.paintGold, 0.4, y1 - 0.5, h0, h0 + 0.12);
-  wallShape(b, cam, D, rectPts(4.55, 5.45, floorZ, floorTop(2.1)), R.exitRed, 0.003);
-  drawDoor(b, theme, cam, D, 4.6, 5.4, floorZ, true);
+  // The way out: a steel door in a painted red surround, under a lit EXIT sign.
+  wallShape(b, cam, D, rectPts(4.38, 5.62, floorZ, HEADER_Z), R.exitRed, 0.003);
+  drawDoor(b, theme, cam, D, 4.6, 5.4, floorZ, 'steel');
+  wallShape(b, cam, D, rectPts(4.66, 5.34, HEADER_Z - 0.19, HEADER_Z - 0.005), R.exitGlow, 0.004);
+  sign(b, theme, cam, D, 'EXIT', 4.72, 5.28, HEADER_Z - 0.16, HEADER_Z - 0.03, R.signWhite, R.exitRed, 'bold 14px sans-serif');
   sign(b, theme, cam, D, 'WHILE SHOWERING\nSHRED', 5.8, 6.6, 0.95, 1.25, R.paper, R.streetGreen, 'bold 14px sans-serif');
   wallText(b, cam, D, '8', 'bold 30px sans-serif', R.paintBlue, 6.95, 7.2, 0.35, 0.8);
   wallText(b, cam, D, 'CLAY DG', 'bold 26px sans-serif', R.paintBlue, 7.25, 8.5, 0.35, 0.75);
 }
 
-function drawDoor(b: CanvasRenderingContext2D, theme: Theme, cam: Camera, m: WallMap, t0: number, t1: number, floorZ: number, pushBar = false): void {
+/**
+ * A door on a wall, from t0 to t1 and 2 m tall: a dark casing with a pale trim
+ * around it so the opening reads against the panelling. 'wood' is a two-panel
+ * door with a brass knob; 'steel' is the painted exit door with a wired-glass
+ * window and a push bar. Both have a kick plate.
+ */
+function drawDoor(b: CanvasRenderingContext2D, theme: Theme, cam: Camera, m: WallMap, t0: number, t1: number, floorZ: number, kind: 'wood' | 'steel' = 'wood'): void {
   const R = theme.room;
+  const z0 = floorZ;
   const top = floorZ + 2.0;
-  wallShape(b, cam, m, rectPts(t0 - 0.05, t1 + 0.05, floorZ, top + 0.05), R.doorFrame, 0.004);
-  wallShape(b, cam, m, rectPts(t0, t1, floorZ, top), R.door, 0.006);
-  wallShape(b, cam, m, rectPts(t0 + 0.06, t1 - 0.06, floorZ + 0.1, top - 0.1), R.doorPanel, 0.007);
-  if (pushBar) wallShape(b, cam, m, rectPts(t0 + 0.08, t1 - 0.08, floorZ + 0.95, floorZ + 1.0), R.signInk, 0.009);
-  else wallShape(b, cam, m, circlePts(t1 - 0.1, floorZ + 0.95, 0.025, 8), R.ledLight, 0.009);
+  const mid = (t0 + t1) / 2;
+  if (!facesCamera(cam, m, mid, z0 + 1)) return;
+  const rect = (a: number, c: number, za: number, zc: number, fill: string, out: number) => wallShape(b, cam, m, rectPts(a, c, za, zc), fill, out);
+  rect(t0 - 0.1, t1 + 0.1, z0, top + 0.1, R.doorCasing, 0.004);
+  rect(t0 - 0.07, t1 + 0.07, z0, top + 0.07, R.doorTrim, 0.005);
+  rect(t0 - 0.02, t1 + 0.02, z0, top + 0.02, R.doorCasing, 0.006);
+  if (kind === 'steel') {
+    rect(t0, t1, z0, top, R.doorSteel, 0.007);
+    rect(t0, t0 + 0.035, z0, top, R.doorSteelLit, 0.008);
+    rect(t1 - 0.035, t1, z0, top, R.doorSteelDark, 0.008);
+    // A narrow wired-glass window, with a glint across it.
+    const w0 = mid - 0.13;
+    const w1 = mid + 0.13;
+    const wz0 = top - 0.8;
+    const wz1 = top - 0.2;
+    rect(w0 - 0.035, w1 + 0.035, wz0 - 0.035, wz1 + 0.035, R.doorSteelDark, 0.009);
+    rect(w0, w1, wz0, wz1, R.doorGlass, 0.01);
+    wallShape(b, cam, m, [[w0, wz0 + 0.12], [w0, wz0 + 0.24], [w1, wz1 - 0.12], [w1, wz1 - 0.24]], R.doorGlint, 0.011);
+    // The push bar across the middle, on two dark mounts.
+    rect(t0 + 0.05, t0 + 0.12, z0 + 0.88, z0 + 1.02, R.doorSteelDark, 0.009);
+    rect(t1 - 0.12, t1 - 0.05, z0 + 0.88, z0 + 1.02, R.doorSteelDark, 0.009);
+    rect(t0 + 0.1, t1 - 0.1, z0 + 0.92, z0 + 0.98, R.pushBar, 0.01);
+    rect(t0 + 0.03, t1 - 0.03, z0 + 0.02, z0 + 0.26, R.kickPlate, 0.009);
+    return;
+  }
+  rect(t0, t1, z0, top, R.door, 0.007);
+  // Two raised panels: shadow on the lower edge, light on the upper, the face over both.
+  const split = z0 + 1.12;
+  for (const [pz0, pz1] of [[z0 + 0.32, split - 0.06], [split + 0.06, top - 0.12]]) {
+    rect(t0 + 0.1, t1 - 0.1, pz0, pz1, R.doorPanelDark, 0.008);
+    rect(t0 + 0.1, t1 - 0.12, pz0 + 0.025, pz1, R.doorPanelLit, 0.009);
+    rect(t0 + 0.125, t1 - 0.125, pz0 + 0.025, pz1 - 0.025, R.doorPanel, 0.01);
+  }
+  rect(t0 + 0.04, t1 - 0.04, z0 + 0.02, z0 + 0.22, R.kickPlate, 0.009);
+  // A brass knob on a dark rose.
+  wallShape(b, cam, m, circlePts(t1 - 0.1, z0 + 0.95, 0.05, 10), R.doorCasing, 0.01);
+  wallShape(b, cam, m, circlePts(t1 - 0.1, z0 + 0.95, 0.032, 10), R.knob, 0.012);
+}
+
+/**
+ * A white fridge behind the bar: the freezer door over the main door, a
+ * handle on each by the edge `handleLeft` names (as seen from the room), and
+ * the vent grille at its foot.
+ */
+function drawFridge(b: CanvasRenderingContext2D, theme: Theme, cam: Camera, xf: Xf, f: (typeof FRIDGES)[number], floorZ: number, handleLeft: boolean): void {
+  const R = theme.room;
+  const top = floorZ + f.h;
+  xbox(b, cam, xf, f.x0, f.y0, floorZ, f.x1, f.y1, top, R.fridgeTop, R.fridge, R.fridgeDark);
+  // The front faces the room (+x); t runs left to right for someone facing it.
+  const W = f.y1 - f.y0;
+  const m: WallMap = (t, z, k = 0) => xf({ x: f.x1 + 0.004 + k, y: f.y1 - t, z });
+  if (!facesCamera(cam, m, W / 2, floorZ + f.h / 2)) return;
+  const split = top - 0.5;
+  wallShape(b, cam, m, rectPts(0.03, W - 0.03, floorZ + 0.02, floorZ + 0.11), R.fridgeGrille, 0);
+  wallShape(b, cam, m, rectPts(0, W, floorZ + 0.11, floorZ + 0.13), R.fridgeSeam, 0);
+  wallShape(b, cam, m, rectPts(0, W, split - 0.015, split + 0.015), R.fridgeSeam, 0);
+  wallShape(b, cam, m, rectPts(W / 2 - 0.08, W / 2 + 0.08, top - 0.11, top - 0.07), R.fridgeSeam, 0.001);
+  const h0 = handleLeft ? 0.06 : W - 0.11;
+  for (const [z0, z1] of [[split + 0.07, split + 0.36], [split - 0.62, split - 0.08]]) {
+    wallShape(b, cam, m, rectPts(h0, h0 + 0.05, z0, z1), R.fridgeHandleDark, 0.002);
+    wallShape(b, cam, m, rectPts(h0 + 0.008, h0 + 0.035, z0 + 0.012, z1 - 0.012), R.fridgeHandle, 0.004);
+  }
 }
 
 function drawTombstone(b: CanvasRenderingContext2D, theme: Theme, cam: Camera, m: WallMap, t: number, z: number, label: string, k = 1): void {

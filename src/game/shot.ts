@@ -4,7 +4,7 @@
 // effective stats) and the chosen style scale scatter, peak, spin and timing
 // windows within the limits in config.statEffects.
 
-import type { GameConfig } from '../config';
+import { MOON_WINDOW, type GameConfig } from '../config';
 import { NO_EFFECTS, type BallEffects, type Vec3 } from '../core/physics';
 import { NEUTRAL_STATS, statEffect, type Stats } from '../core/stats';
 import type { ShotStyle } from '../core/styles';
@@ -32,6 +32,8 @@ export interface SwingContext {
   reach?: number;
   /** The swinger's passive abilities (their window effects apply). */
   passives?: readonly string[];
+  /** The window never goes below this (seconds), so a sweet spot always exists (see Game.minWindow). */
+  minWindow?: number;
 }
 
 /** 0–1 multiplier for how far the hitter must reach (1 = comfortable, 0 = out of reach). */
@@ -46,11 +48,13 @@ export function reachFactor(cfg: GameConfig, distance: number, ctx: SwingContext
 }
 
 const neutral: SwingContext = { stats: NEUTRAL_STATS };
+/** Earth's gravity (m/s^2), the reference for ball speeds. */
+const EARTH_G = 9.81;
 
 /** Half-width (seconds) of the timing window for this swing. */
 export function timingWindow(cfg: GameConfig, style: ShotStyle, ctx: SwingContext = neutral): number {
   const h = cfg.hitting;
-  let w = h.timingWindow * (h.windowScale ?? 1) * style.timing.windowScale;
+  let w = h.timingWindow * (h.windowScale ?? 1) * style.timing.windowScale * (cfg.moon ? MOON_WINDOW : 1);
   if (style.kind === 'serve') w *= statEffect(cfg, 'serveWindow', ctx.stats.serve) * passiveEffect(ctx.passives, 'serveWindow');
   else {
     w *= passiveEffect(ctx.passives, 'hitWindow');
@@ -58,13 +62,17 @@ export function timingWindow(cfg: GameConfig, style: ShotStyle, ctx: SwingContex
     if (ctx.incomingPower !== undefined) w *= statEffect(cfg, 'powerIncomingWindow', ctx.incomingPower);
     if (ctx.ballSpeed !== undefined && ctx.ballSpeed > 0) {
       const sp = h.windowSpeed;
-      w *= Math.max(sp.min, Math.min(sp.max, Math.pow(sp.ref / ctx.ballSpeed, sp.exponent)));
+      // Speed as it would be under Earth's gravity: the same arc floats slower on the moon, and that
+      // mustn't make its window bigger.
+      const v = ctx.ballSpeed * Math.sqrt(EARTH_G / Math.max(0.1, cfg.physics.gravity));
+      w *= Math.max(sp.min, Math.min(sp.max, Math.pow(sp.ref / v, sp.exponent)));
     }
     if (ctx.rallyHits !== undefined) {
       const ra = h.windowRally;
       w *= Math.max(ra.min, 1 - ra.perHit * Math.max(0, ctx.rallyHits - ra.startAfter));
     }
     if (ctx.reach !== undefined) w *= reachFactor(cfg, ctx.reach, ctx);
+    if (ctx.minWindow !== undefined) w = Math.max(w, ctx.minWindow);
   }
   return w;
 }

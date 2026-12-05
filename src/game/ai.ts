@@ -135,7 +135,9 @@ export class CpuController {
       } else if (game.tossing && apexOffset(game.ball.vel, game.cfg.physics.gravity) >= plan.swingAt) inp.hit = true;
       return inp;
     }
-    if (game.canSwing(this.team) && apexOffset(game.ball.vel, game.cfg.physics.gravity) >= plan.swingAt) inp.hit = true;
+    // Rallies: swing on the game's cue (the planned contact, not always the top of the bounce).
+    const cue = game.canSwing(this.team) ? game.timingCue(this.team) : null;
+    if (cue && cue.offset >= plan.swingAt) inp.hit = true;
     return inp;
   }
 

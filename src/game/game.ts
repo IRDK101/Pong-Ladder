@@ -2,7 +2,7 @@
 // No DOM. Input arrives as abstract TeamInput so humans, scripted tests and
 // (later) AI opponents all drive the game the same way.
 
-import type { GameConfig } from '../config';
+import { clockRate, teamSpots, type GameConfig } from '../config';
 import { Match } from '../core/match';
 import { BallPhysics, type PhysicsEvent, type Vec3 } from '../core/physics';
 import type { Call, GameState, RulesEvent } from '../core/rules';
@@ -186,6 +186,10 @@ export interface Feedback {
 
 /** Pause (sim seconds) after a sink or a failed save, so the moment reads before the next serve. */
 const DELAY_AFTER_SCORE = 0.8;
+/** The shortest the green sweet spot ever lasts (real seconds): hard, but always catchable. */
+export const MIN_GREEN = 0.04;
+/** The least warning (real seconds) before a planned contact, when the ball allows it. */
+const REACT = 0.12;
 /** After a fault the ball goes straight back to the server. */
 const DELAY_AFTER_FAULT = 0;
 
@@ -451,10 +455,9 @@ export class Game {
     if (!tossing && !this.canSwing(team)) return null;
     const p = this.activePlayer(team)!;
     const style = this.styleFor(p, tossing ? 'serve' : 'hit', this.selectedStyle[team]);
-    return {
-      offset: apexOffset(this.ball.vel, this.cfg.physics.gravity),
-      window: timingWindow(this.cfg, style, this.swingContext(p, !tossing && st.rally!.cupAtRisk !== null, tossing)),
-    };
+    if (tossing) return { offset: apexOffset(this.ball.vel, this.cfg.physics.gravity), window: timingWindow(this.cfg, style, this.swingContext(p, false, true)) };
+    const plan = this.contactPlan(team);
+    return { offset: this.time - plan.at, window: timingWindow(this.cfg, style, this.swingContext(p, st.rally!.cupAtRisk !== null)) };
   }
 
   private swingContext(p: PlayerId, save: boolean, serving = false): SwingContext {
@@ -462,10 +465,85 @@ export class Game {
     if (!serving) {
       ctx.ballSpeed = Math.hypot(this.ball.vel.x, this.ball.vel.y);
       ctx.rallyHits = this.engine.peek().rally?.hits ?? 0;
-      ctx.reach = this.distanceToBall(p);
+      // The window is set by the planned contact (how far the ball will be then), and never so small
+      // that the sweet spot can't be caught: see contactPlan.
+      const plan = this.engine.peek().phase === 'rally' && this.canSwing(p.team) ? this.contactPlan(p.team) : null;
+      ctx.reach = plan ? plan.reach : this.distanceToBall(p);
+      ctx.minWindow = this.minWindow();
     }
     return ctx;
   }
+
+  /**
+   * The smallest timing window (game seconds) a swing gets: enough that the green sweet spot
+   * (a quarter of the window either side of the moment) lasts MIN_GREEN real seconds at the
+   * current pace. Every ball can be hit well, however hard the shot made it.
+   */
+  private minWindow(): number {
+    return 2 * MIN_GREEN * clockRate(this.cfg) * this.tensionPace();
+  }
+
+  /**
+   * When `team` should hit the ball coming to it, worked out once per ball (and again after a cup
+   * is hit, and after a save's bounce): the ball's path is played forward until it can no longer be returned (a second bounce
+   * on their side, a bounce back on the hitter's side, or the floor). The moment is the top of its
+   * bounce when that's in reach, with time to react and the sweet spot over before the ball dies.
+   * Otherwise (a ball flying long, past the hitter, or a cup-saved ball already falling) it's the
+   * moment the ball is easiest to reach, still with warning, so every ball has a sweet spot.
+   */
+  private contactPlan(team: TeamId): { at: number; reach: number } {
+    const st = this.engine.peek();
+    const r = st.rally!;
+    const last = Math.max(-1, ...Object.values(this.hitTimes));
+    // A new plan per ball, after a cup is hit, and after a save's allowed bounce (a second chance, as the ball comes up again).
+    const key = `${team}|${last.toFixed(4)}|${r.cupAtRisk?.cupId ?? ''}|${r.targetBounces}`;
+    if (this.plan?.key === key) return this.plan;
+    const cfg = this.cfg;
+    const saving = r.cupAtRisk !== null;
+    const due = this.activePlayer(team)!;
+    const spots = (saving ? teamSpots(cfg).map((side) => ({ team, side })) : [due]).map((q) => this.playerSpot(q));
+    const reachOf = (x: number, y: number) => Math.min(...spots.map((s) => Math.hypot(x - s.x, y - s.y)));
+    const style = this.styleFor(due, 'hit', this.selectedStyle[team]);
+    const base: SwingContext = { stats: this.statsOf(due), save: saving, incomingPower: this.incomingPower, passives: this.participant(due).passives, ballSpeed: Math.hypot(this.ball.vel.x, this.ball.vel.y), rallyHits: r.hits };
+    const windowAt = (reach: number) => timingWindow(cfg, style, { ...base, reach });
+    // Play the ball forward on its own (no cups: a cup hit makes a new plan).
+    const sim = new BallPhysics(cfg);
+    sim.restoreSnapshot(this.ball.snapshot());
+    const half = cfg.table.length / 2;
+    const mine = (x: number) => (x < half ? 'A' : 'B') === team;
+    let bounces = Math.max(0, 1 - r.targetBounces);
+    const DT = 1 / 240;
+    const samples: { t: number; reach: number; w: number; apex: boolean }[] = [];
+    let vz = sim.vel.z;
+    for (let i = 0; i < 2400 && sim.status === 'flying'; i++) {
+      const reach = reachOf(sim.pos.x, sim.pos.y);
+      samples.push({ t: this.time + i * DT, reach, w: windowAt(reach), apex: vz > 0 && sim.vel.z <= 0 });
+      vz = sim.vel.z;
+      let over = false;
+      for (const e of sim.step(DT, [])) if (e.type === 'bounce' && (!mine(e.x) || bounces-- <= 0)) over = true;
+      if (over) break;
+    }
+    const end = samples.length ? samples[samples.length - 1].t + DT : this.time + DT;
+    const floor = this.minWindow();
+    const wOf = (s: (typeof samples)[number]) => Math.max(floor, s.w);
+    // A little time to react (the ring shows a few frames before the sweet spot), and the green over before the ball dies.
+    const ok = samples.filter((s) => s.t >= this.time + Math.max(0.3 * wOf(s), REACT * clockRate(cfg)) && s.t + 0.35 * wOf(s) <= end);
+    const comfy = cfg.hitting.reach.comfortable;
+    let pick = ok.find((s) => s.apex && s.reach <= comfy * 1.25);
+    if (!pick && ok.length) {
+      // The easiest reach; among (near) equals, the one closest to the top of the bounce (or the latest).
+      const apexAt = samples.find((s) => s.apex)?.t ?? end;
+      const best = Math.max(...ok.map((s) => s.w));
+      const near = ok.filter((s) => s.w >= best * 0.97);
+      pick = near.reduce((a, b) => (Math.abs(b.t - apexAt) < Math.abs(a.t - apexAt) ? b : a));
+    }
+    // Too little time for warning: as late as still leaves the sweet spot in play.
+    if (!pick) pick = [...samples].reverse().find((s) => s.t + 0.35 * wOf(s) <= end) ?? samples[0] ?? { t: this.time, reach: reachOf(this.ball.pos.x, this.ball.pos.y), w: 0, apex: false };
+    this.plan = { key, at: pick.t, reach: pick.reach };
+    return this.plan;
+  }
+
+  private plan: { key: string; at: number; reach: number } | null = null;
 
   /** Hits in the rally now in play (0 between points). */
   get rallyHits(): number {
@@ -590,14 +668,14 @@ export class Game {
 
   /** Online play (guest): between host updates, move the ball on and steer this device's own crosshair. */
   netTick(realDt: number, own: TeamId, inp: TeamInput): void {
-    const dt = realDt * this.cfg.physics.timeScale * this.tensionPace();
+    const dt = realDt * clockRate(this.cfg) * this.tensionPace();
     this.time += dt;
     this.nudgedBack = false;
     if (this.ball.status === 'flying') this.localStep(dt);
     const k = Math.exp(-realDt * 14);
     this.drawOffset = { x: this.drawOffset.x * k, y: this.drawOffset.y * k, z: this.drawOffset.z * k };
     // Ease the lag in while the other player is about to hit, and out again otherwise (e.g. they miss).
-    const ts = this.cfg.physics.timeScale;
+    const ts = clockRate(this.cfg);
     if (this.remoteToHit(own)) this.remoteLag = Math.min(this.lagCap, this.remoteLag + realDt * ts * 0.45);
     else this.remoteLag = Math.max(0, this.remoteLag - realDt * ts * 0.8);
     const st = this.engine.peek();
@@ -700,10 +778,10 @@ export class Game {
         const press: TeamInput = { ...inp, at: undefined };
         // Replay that frame exactly as it ran (same length), with the press in it.
         const frame = (k + 1 < hist.length ? hist[k + 1].time : target) - hist[k].time;
-        this.update(frame / this.cfg.physics.timeScale, { A: team === 'A' ? press : idleInput(), B: team === 'B' ? press : idleInput() });
+        this.update(frame / clockRate(this.cfg), { A: team === 'A' ? press : idleInput(), B: team === 'B' ? press : idleInput() });
         for (let guard = 0; this.time < target - 1e-6 && guard < 400; guard++) {
           const step = Math.min(1 / 240, target - this.time);
-          this.update(step / this.cfg.physics.timeScale, { A: idleInput(), B: idleInput() });
+          this.update(step / clockRate(this.cfg), { A: idleInput(), B: idleInput() });
         }
         this.time = target;
         this.history = hist.slice(0, k);
@@ -775,7 +853,7 @@ export class Game {
     const missingBounce = (['A', 'B'] as TeamId[]).some((t) => this.bounced[t] && !n.bo[t]);
     if (this.ball.status === 'flying' && n.ball.s === 'flying' && sameHits && missingBounce && n.t < this.time) {
       if (this.staleSince < 0) this.staleSince = this.time;
-      if (this.time - this.staleSince < 0.2 * this.cfg.physics.timeScale) return;
+      if (this.time - this.staleSince < 0.2 * clockRate(this.cfg)) return;
     }
     this.staleSince = -1;
     const before = this.ballShown();
@@ -788,7 +866,7 @@ export class Game {
     const synced = this.clockSynced;
     this.applyNet(n, own);
     this.lastNetHz = hz;
-    const ts = this.cfg.physics.timeScale;
+    const ts = clockRate(this.cfg);
     // The guest's clock runs on its own and is only nudged toward the host's (its update time plus
     // the network delay), so it never jumps back and the timing rings don't stutter.
     const target = n.t + Math.max(0, Math.min(0.35, ahead)) * ts;
@@ -863,7 +941,7 @@ export class Game {
     // The host sends the real calls; drop the ones made here.
     this.messages.length = Math.min(this.messages.length, n);
     // Wait about a round trip (twice the one-way delay) plus a margin for the host's answer.
-    this.predicted = { base: this.lastNetHz, until: this.time + 2 * this.lagCap + 0.25 * this.cfg.physics.timeScale };
+    this.predicted = { base: this.lastNetHz, until: this.time + 2 * this.lagCap + 0.25 * clockRate(this.cfg) };
   }
 
   update(realDt: number, inputs: Record<TeamId, TeamInput>): void {
@@ -875,7 +953,7 @@ export class Game {
       this.history.push(this.snap());
       while (this.history.length && this.history[0].time < this.time - 0.6) this.history.shift();
     }
-    const dt = realDt * this.cfg.physics.timeScale * this.tensionPace();
+    const dt = realDt * clockRate(this.cfg) * this.tensionPace();
     this.time += dt;
     const st = this.engine.peek();
     if (st.phase !== 'penalty') this.moveAim(realDt, inputs);
@@ -1033,8 +1111,8 @@ export class Game {
     const player = side !== undefined && saving ? { team, side } : this.activePlayer(team)!;
     const style = this.styleFor(player, 'hit', styleIndex);
     this.swung[team] = true;
-    const off = inp.off ?? apexOffset(this.ball.vel, this.cfg.physics.gravity);
     const ctx = this.swingContext(player, saving);
+    const off = inp.off ?? this.time - this.contactPlan(team).at;
     const q = inp.q !== undefined ? inp.q : timingQuality(this.cfg, style, off, ctx);
     const w = timingWindow(this.cfg, style, ctx);
     const spin = this.spinChoice(team, inp);

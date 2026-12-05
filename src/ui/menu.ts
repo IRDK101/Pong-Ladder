@@ -115,7 +115,7 @@ const partner = (cfg: GameConfig) => {
  */
 export const SETTINGS: { name: string; blurb: string; spots: string[] }[] = [
   { name: 'Zetement', blurb: 'The basement', spots: VENUE_ORDER.map((v) => VENUES[v].spot) },
-  { name: 'Moon', blurb: 'Low gravity · spacesuits', spots: ['Landing site', 'In a crater'] },
+  { name: 'Moon', blurb: 'Low gravity · tight timing', spots: ['Landing site', 'In a crater'] },
 ];
 /** Which setting each Spot value belongs to (parallel to the Spot choice's values). */
 const SPOT_SETTING = SETTINGS.flatMap((st, i) => st.spots.map(() => i));
@@ -254,6 +254,10 @@ const LEGEND_H = 26;
  * and is centered in the column (wide screens end it with the keys legend), level with the groups on
  * the right; on tall screens it runs from the top of the screen down to the groups.
  */
+/** "ROAD TO MASTERS" under the title (career mode): its pixel size, and the gap above it (the title's own line gap). */
+const subtitleScale = (kind: MenuKind) => (kind === 'wide' ? 4 : 3);
+const subtitleGap = (logoScale: number) => 5 * logoScale;
+
 function leftStack(kind: MenuKind, car: boolean, app = appCardShown, noteLine = noteLineShown): { title: Box; scale: number; ink: Box; toggle: Box; collection: Box; app: Box; note: Box; legend: Box } {
   const portrait = kind === 'portrait';
   const short = kind === 'short';
@@ -261,7 +265,7 @@ function leftStack(kind: MenuKind, car: boolean, app = appCardShown, noteLine = 
   const inkW = (logoInk.x1 - logoInk.x0 + 1) * scale;
   const inkH = (logoInk.y1 - logoInk.y0 + 1) * scale;
   // Career mode puts "ROAD TO MASTERS" under the title.
-  const titleH = inkH + (car ? (short || portrait ? 34 : 44) : 0);
+  const titleH = inkH + (car ? subtitleGap(scale) + 9 * subtitleScale(kind) : 0);
   const toggleH = portrait ? 44 : short ? 40 : 70;
   const appH = !app ? 0 : portrait ? 38 : short ? 34 : 52;
   const collH = portrait ? 38 : short ? 38 : 104;
@@ -1144,8 +1148,57 @@ let logoCache: HTMLCanvasElement | null = null;
 function bigLogo(theme: Theme): HTMLCanvasElement {
   if (logoCache) return logoCache;
   const m = theme.menu;
+  // Fonts differ between devices, so each part's lettering is measured and the lines are placed by
+  // their ink: "ZIMULATOR" sits a fixed few pixels under "PONG" everywhere, with a big gold zeta
+  // (a drop cap reaching up toward "PONG", its foot on the line's baseline).
+  // The art is 100×50; the layout reads where its ink landed (logoInk).
+  const PONG = 'bold 25px monospace';
+  const REST = 'bold 15px monospace';
+  const GAP = 4;
+  const scratch = document.createElement('canvas');
+  scratch.width = 64;
+  scratch.height = 64;
+  const sx = scratch.getContext('2d', { willReadFrequently: true })!;
+  sx.textBaseline = 'top';
+  /** The inked rows and columns of `text` drawn at (0, 0) with its 1-px shadow. */
+  const inkOf = (text: string, font: string) => {
+    sx.clearRect(0, 0, 64, 64);
+    sx.font = font;
+    sx.fillStyle = '#000';
+    sx.fillText(text, 1, 1);
+    sx.fillText(text, 0, 0);
+    const d = sx.getImageData(0, 0, 64, 64).data;
+    let t = 64, b = -1, l = 64, r = -1;
+    for (let py = 0; py < 64; py++)
+      for (let px = 0; px < 64; px++)
+        if (d[(py * 64 + px) * 4 + 3] > 40) {
+          if (py < t) t = py;
+          if (py > b) b = py;
+          if (px < l) l = px;
+          if (px > r) r = px;
+        }
+    return b < 0 ? { t: 0, b: 0, l: 0, r: 0 } : { t, b, l, r };
+  };
+  const pong = inkOf('P', PONG);
+  const im = inkOf('IMULATOR'.slice(0, 2), REST);
+  const lineTop = pong.b + 1 + GAP;
+  const imY = lineTop - im.t + 2;
+  const base = imY + im.b;
+  // The biggest zeta (up to 30px) whose top stays a pixel clear of "PONG".
+  let zFont = 'bold 19px serif';
+  let zInk = inkOf('\u0396', zFont);
+  for (let px = 30; px >= 19; px--) {
+    const f = `bold ${px}px serif`;
+    const k = inkOf('\u0396', f);
+    if (base - (k.b - k.t) >= pong.b + 3) {
+      zFont = f;
+      zInk = k;
+      break;
+    }
+  }
+  const zY = base - zInk.b;
   const c = document.createElement('canvas');
-  c.width = 96;
+  c.width = 100;
   c.height = 50;
   const x = c.getContext('2d')!;
   x.textBaseline = 'top';
@@ -1157,10 +1210,10 @@ function bigLogo(theme: Theme): HTMLCanvasElement {
     x.fillText(text, px, py);
     return x.measureText(text).width;
   };
-  word('PONG', 1, 0, 'bold 25px monospace', m.logo);
-  const zw = word('\u0396', 1, 28, 'bold 19px serif', m.accent);
-  word('IMULATOR', 1 + Math.ceil(zw) + 1, 31, 'bold 15px monospace', m.logo);
-  // Where the lettering actually landed (fonts differ between devices): the layout lines this up.
+  word('PONG', 1, 0, PONG, m.logo);
+  word('\u0396', 1 - zInk.l, zY, zFont, m.accent);
+  word('IMULATOR', 1 - zInk.l + zInk.r + 2 - im.l, imY, REST, m.logo);
+  // Where the lettering actually landed: the layout lines this up.
   const d = x.getImageData(0, 0, c.width, c.height).data;
   let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
   for (let py = 0; py < c.height; py++)
@@ -1357,12 +1410,14 @@ function drawMenuBody(ctx: CanvasRenderingContext2D, theme: Theme, menu: Menu, n
     ctx.globalAlpha = le;
     const pulse = 0.5 + 0.5 * Math.sin(nowT / 500);
     // A pixel halo (the lettering in gold, one pixel out each way) that pulses, instead of a soft glow.
-    const rs = short || portrait ? 3 : 4;
+    const rs = subtitleScale(kind);
+    // (drawPixelType centers on y: the lettering's top sits one title line gap under ZIMULATOR.)
+    const subY = titleBottom + subtitleGap(ls) + 4.5 * rs;
     ctx.save();
     ctx.globalAlpha *= 0.25 + 0.3 * pulse;
-    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) drawPixelType(ctx, 'ROAD TO MASTERS', ink.x + sw / 2 + dx * rs, titleBottom + (rs === 4 ? 24 : 18) + dy * rs, rs, { top: '#ffb000', bottom: '#ffb000', outline: '#ffb000', shadow: null }, 'center');
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) drawPixelType(ctx, 'ROAD TO MASTERS', ink.x + sw / 2 + dx * rs, subY + dy * rs, rs, { top: '#ffb000', bottom: '#ffb000', outline: '#ffb000', shadow: null }, 'center');
     ctx.restore();
-    drawPixelType(ctx, 'ROAD TO MASTERS', ink.x + sw / 2, titleBottom + (short || portrait ? 18 : 24), short || portrait ? 3 : 4, { top: '#fff6c8', bottom: '#ffb000', outline: c.ink, shadow: 'rgba(0,0,0,0.6)' }, 'center');
+    drawPixelType(ctx, 'ROAD TO MASTERS', ink.x + sw / 2, subY, rs, { top: '#fff6c8', bottom: '#ffb000', outline: c.ink, shadow: 'rgba(0,0,0,0.6)' }, 'center');
     ctx.restore();
   }
   // Twinkling pixel sparkles round the title, one after another.
@@ -2369,7 +2424,7 @@ export const HELP: [string, string][] = [
   ['Settings', 'Sound volume (M mutes at any time), how fast the aim marker moves, full screen (F), and Back up / restore. Also on the pause card.'],
   ['Table', 'Table & cups opens a screen with four tabs: the table design, the cups (clear, red or blue party cup, wine glass), the drink, and where in the basement the table stands. Cups and drink only change how your screen looks.'],
   ['Career', 'Road to Masters (in development): the Career mode switch on the home screen starts a career with a character of your own who begins with 1 in every stat. The ladder is every character in the game, weakest first with the starred Masters at the top: beat each one to climb and unlock them as a teammate. The CPU gets sharper and the ball faster as you climb. Matches give career XP, every level gives 2 stat points to spend in My player, and levels unlock tables, cups, drinks and settings for career matches. Free play keeps everything open.'],
-  ['Moon', 'Table & cups → Setting → Moon takes the table to the lunar surface: everyone plays in a spacesuit, and the ball has the moon\u2019s gravity (a sixth of Earth\u2019s), so it floats higher and slower on the same arcs. Settings are where the table is set up (Zetement, the basement, or the Moon), each with its own spots. Works online too: pick it as the Setting when you challenge someone.'],
+  ['Moon', 'Table & cups → Setting → Moon takes the table to the lunar surface: everyone plays in a spacesuit, and the ball has the moon\u2019s gravity (a sixth of Earth\u2019s), so it floats higher on the same arcs. The moon\u2019s clock runs faster and its timing windows are tighter, so moon hits are harder than on Earth. Settings are where the table is set up (Zetement, the basement, or the Moon), each with its own spots. Works online too: pick it as the Setting when you challenge someone.'],
   ['Mobile', 'Mobile mode (the switch in More, or Settings) gives touch controls: drag the AIM pad to move the marker, tap HIT as the rings meet, and keep dragging as you hit for spin. The game is always landscape: hold the phone upright and it is drawn sideways, so just turn the phone. It offers the modes one person can play on one device: 1v1 vs CPU and 2v2 with a CPU partner, plus Draft and Online matches. Auto turns it on for phones and tablets; Settings can put the aim pad on the right for left-handed play.'],
   ['Rules', 'Mode and CPU level (Noob to Master) open lists of every choice. Match holds the speed bar and More rules (the cup formation, single game or best of 3, the view and ski collision).'],
   ['Tension', 'The flame bar at the top fills as a rally goes on (every hit or save without a new serve), and the number beside it counts the rally\u2019s hits. The hotter it gets, the faster the ball moves, the less accurate shots are and the tighter the timing. It drains when the point ends.'],

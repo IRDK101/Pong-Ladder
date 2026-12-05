@@ -24,7 +24,8 @@ function timedBot(slop: number, aim: Partial<TeamInput> = {}): Bot {
   return (g, team) => {
     const inp = { ...idleInput(), ...aim };
     const st = g.engine.peek();
-    const off = apexOffset(g.ball.vel, g.cfg.physics.gravity);
+    // The game's own cue (the top of the toss, or the planned contact in a rally).
+    const off = g.timingCue(team)?.offset ?? apexOffset(g.ball.vel, g.cfg.physics.gravity);
     if (st.phase === 'awaitServe' && st.server.team === team && g.ball.status !== 'flying' && !g.tossing) inp.hit = true;
     else if (st.phase === 'awaitServe' && st.server.team === team && g.tossing && off >= slop) inp.hit = true;
     else if (g.canSwing(team) && off >= slop) inp.hit = true;

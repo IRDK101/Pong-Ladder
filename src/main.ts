@@ -1,6 +1,6 @@
 // App shell: menu → (draft) → match (one or more games) → win screen. Owns the DOM.
 
-import { allCpu, anyCpu, applyMoon, controllerOf, makeConfig, PARTNER_CONTROL, teamSpots, type Controller, type GameConfig, type TableDesign } from './config';
+import { allCpu, anyCpu, applyMoon, clockRate, controllerOf, makeConfig, PARTNER_CONTROL, teamSpots, type Controller, type GameConfig, type TableDesign } from './config';
 import { tableArt } from './render/basement3d';
 import { gameStats, sumStats, type GameStats } from './game/stats';
 import { composeBase, composeSprite, PART_OPTIONS, randomParts } from './core/sprite';
@@ -1115,7 +1115,7 @@ function recordDaily(g: Game): string {
   const st = g.engine.peek();
   const won = st.winner === 'A';
   // (Game time runs at the speed setting's pace: back to seconds on the clock.)
-  const score = dailyScore({ won, myCupsLeft: g.engine.cupsRemaining('A'), theirCupsLeft: g.engine.cupsRemaining('B'), cups: st.cups.B.length, secs: g.time / Math.max(0.1, g.cfg.physics.timeScale) });
+  const score = dailyScore({ won, myCupsLeft: g.engine.cupsRemaining('A'), theirCupsLeft: g.engine.cupsRemaining('B'), cups: st.cups.B.length, secs: g.time / Math.max(0.1, clockRate(g.cfg)) });
   const day = g.cfg.daily!;
   const prev = todaysDaily();
   const best = nextDailyBest(prev && prev.day === day ? prev : null, day, score, won);

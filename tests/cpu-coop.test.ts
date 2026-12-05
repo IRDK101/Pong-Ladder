@@ -3,7 +3,6 @@ import type { Call } from '../src/core/rules';
 import { CpuController, type Difficulty } from '../src/game/ai';
 import { coopInput, leadSide } from '../src/game/controllers';
 import { Game, idleInput, type TeamInput } from '../src/game/game';
-import { apexOffset } from '../src/game/shot';
 
 function mulberry32(seed: number) {
   return () => {
@@ -112,7 +111,7 @@ describe('same-team (co-op) input', () => {
     step(g, press({ hit: true }), press()); // the left human presses out of turn
     expect(hits()).toBe(before);
     expect(g.canSwing('A')).toBe(true); // the ball is still live for A-R
-    while (apexOffset(g.ball.vel, 9.81) < 0) step(g, press(), press());
+    while ((g.timingCue('A')?.offset ?? 0) < 0) step(g, press(), press());
     step(g, press(), press({ hit: true }));
     expect(hits()).toBe(before + 1);
     const last = eng.log.filter((e) => e.kind === 'input').pop()!.data as { player: { side: string } };
@@ -132,6 +131,8 @@ describe('same-team (co-op) input', () => {
     // Put the ball in the air on A's side, rising, so A may swing.
     g.ball.launch({ x: 0.3, y: 0.3, z: 0.2 }, { x: 0, y: 0, z: 0.01 });
     expect(g.canSwing('A')).toBe(true);
+    // (Swing on the cue: the ball tops out at once, so the planned contact comes a moment later.)
+    while ((g.timingCue('A')?.offset ?? 0) < 0) step(g, press(), press());
     step(g, press(), press({ hit: true })); // A-R saves (A-R was due anyway after A-L served)
     const last = eng.log.filter((e) => e.kind === 'input').pop()!.data as { type: string; player: { side: string } };
     expect(last.type).toBe('hit');

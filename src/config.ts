@@ -24,7 +24,27 @@ export function applyMoon(cfg: GameConfig, on = true): void {
   const g = on ? MOON_GRAVITY : earth;
   cfg.moon = on;
   cfg.physics.gravity = g;
+  cfg.physics.pace = on ? MOON_PACE : 1;
   cfg.hitting.tossSpeed = defaultConfig.hitting.tossSpeed * Math.sqrt(g / earth);
+}
+
+/**
+ * The moon's clock runs this much faster than Earth's at the same Speed setting: the arcs keep
+ * their lunar height and float, but there's less waiting between hits, and the timing windows
+ * (seconds of game time) go by faster too, so moon hits are harder than Earth's.
+ */
+export const MOON_PACE = 1.6;
+/**
+ * Moon timing windows (game seconds) are this much wider than Earth's for the same shot, which
+ * with the faster clock still leaves them a good deal shorter in real time: about Earth's Fast
+ * at the moon's Normal. (Ball speeds count as Earth speeds for the window, so slow floaty balls
+ * don't get bigger windows.)
+ */
+export const MOON_WINDOW = 1.25;
+
+/** Game seconds per real second: the Speed setting's timeScale, times the setting's own pace (the moon's is faster). */
+export function clockRate(cfg: Pick<GameConfig, 'physics'>): number {
+  return cfg.physics.timeScale * (cfg.physics.pace ?? 1);
 }
 export type SpotKey = 'A-left' | 'A-right' | 'B-left' | 'B-right';
 /** A custom line-up's starting point: you and a CPU partner against a CPU and a second human. */
@@ -193,6 +213,8 @@ export interface PhysicsTuning {
   skiHeight: number;
   /** Simulation speed relative to real time (lower = easier). */
   timeScale: number;
+  /** The setting's own clock multiplier on top of timeScale (the moon runs faster); see clockRate. */
+  pace?: number;
   /** Bounce height lost per unit of topspin (backspin gains it). */
   topspinBounceLoss: number;
   /** Horizontal speed gained per unit of topspin at the bounce (backspin loses it). */

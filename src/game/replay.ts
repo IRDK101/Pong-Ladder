@@ -2,6 +2,7 @@
 // online match sends), and when the game ends the winning shot is cut out of them and played back
 // in slow motion on a stand-in copy of the game, which the renderer draws like the real one.
 
+import { clockRate } from '../config';
 import type { TeamId } from '../core/types';
 import type { Game, NetState } from './game';
 
@@ -75,7 +76,7 @@ export class Replay {
   duration(g: Game): number {
     const c = this.clip;
     if (!c) return 0;
-    return (c[c.length - 1].t - c[0].t) / (REPLAY_RATE * g.cfg.physics.timeScale);
+    return (c[c.length - 1].t - c[0].t) / (REPLAY_RATE * clockRate(g.cfg));
   }
 
   /** The stand-in game showing the clip `u` real seconds in (it loops). Null without a clip. */
@@ -84,7 +85,7 @@ export class Replay {
     const v = this.stand;
     if (!c || !v) return null;
     const span = c[c.length - 1].t - c[0].t;
-    const T = c[0].t + ((u * REPLAY_RATE * g.cfg.physics.timeScale) % span);
+    const T = c[0].t + ((u * REPLAY_RATE * clockRate(g.cfg)) % span);
     let i = 0;
     while (i < c.length - 2 && c[i + 1].t <= T) i++;
     const a = c[i];

@@ -9,7 +9,7 @@
 import { pixelText } from './pixelText';
 import { pixelTypeWidth, pxText } from './pixelFont';
 import { cupLook, DRINK_INK, drawStyledCup } from './cups';
-import { controllerOf, type GameConfig } from '../config';
+import { clockRate, controllerOf, type GameConfig } from '../config';
 import { leadSide } from '../game/controllers';
 import type { Sprite } from '../core/character';
 import type { BallEffects, Vec3 } from '../core/physics';
@@ -139,7 +139,7 @@ function updateStances(game: Game): void {
     // The follow-through: a quick lunge toward the table right after this player's hit.
     const hitAt = game.hitTimes[`${p.team}-${p.side}`] ?? (game.solo ? Math.max(game.hitTimes[`${p.team}-left`] ?? -9, game.hitTimes[`${p.team}-right`] ?? -9) : undefined);
     if (hitAt !== undefined) {
-      const since = (game.time - hitAt) / Math.max(0.2, game.cfg.physics.timeScale);
+      const since = (game.time - hitAt) / Math.max(0.2, clockRate(game.cfg));
       if (since >= 0 && since < 0.45) depth += 0.22 * Math.sin((since / 0.45) * Math.PI);
     }
     const targetY = home + shift;
@@ -616,7 +616,7 @@ export function hitPose(game: Game, p: PlayerId): { crouch: number; lunge: numbe
   if (cue && cue.window > 0) crouch = 0.8 * Math.max(0, 1 - Math.abs(cue.offset) / (cue.window * 1.6));
   const t = game.hitTimes[`${p.team}-${p.side}`];
   if (t === undefined) return { crouch, lunge: 0, stretch: 0 };
-  const D = Math.max(0.06, 0.3 * game.cfg.physics.timeScale);
+  const D = Math.max(0.06, 0.3 * clockRate(game.cfg));
   const e = (game.time - t) / D;
   if (e < 0 || e >= 1) return { crouch, lunge: 0, stretch: 0 };
   const strike = 0.16;

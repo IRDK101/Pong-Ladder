@@ -284,7 +284,10 @@ export function texturedTopFine(h: CanvasRenderingContext2D, cam: Camera, img: H
   const cw = h.canvas.width;
   const chh = h.canvas.height;
   const SS = 3;
-  const id = `${key}|${cw}x${chh}|${cam.focal.toFixed(3)},${cam.cx},${cam.cy}|${[cam.eye, cam.f, cam.r].map((v) => `${v.x.toFixed(4)},${v.y.toFixed(4)},${v.z.toFixed(4)}`).join('|')}`;
+  // Where the table stands is part of the key: every table spot uses the same team cameras, so a
+  // side table seen from one spot must not reuse its top as seen from another.
+  const at = [xf({ x: 0, y: 0, z: 0 }), xf({ x: L, y: W, z: 0 })];
+  const id = `${key}|${cw}x${chh}|${cam.focal.toFixed(3)},${cam.cx},${cam.cy}|${[cam.eye, cam.f, cam.r, ...at].map((v) => `${v.x.toFixed(4)},${v.y.toFixed(4)},${v.z.toFixed(4)}`).join('|')}`;
   let out = topCache.get(id);
   if (!out) {
     // Only the table's own box is painted (with a margin of clear pixels, so the smoothing at its
